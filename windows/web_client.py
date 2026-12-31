@@ -394,6 +394,7 @@ body.theme-neon .vol-pct { color: #FFFFFF; }
   display: inline-flex; align-items: center; justify-content: center;
   cursor: pointer; padding: 0; font-size: 12px;
 }
+.icon-btn svg { width: 15px; height: 15px; }
 body.theme-neon .icon-btn { background: rgba(255,255,255,0.08); color: #FFFFFF; }
 
 .theme-btn {
@@ -784,7 +785,7 @@ body.theme-neon .neon-choice {
     </div>
 
     <span class="pill clock-pill" id="clock-pill">--:--</span>
-    <button class="icon-btn" id="sound-btn" type="button" aria-label="터치음 전환">🔊</button>
+    <button class="icon-btn" id="sound-btn" type="button" aria-label="터치음 전환"></button>
     <button class="theme-btn" id="theme-btn" type="button">☁ 하늘</button>
   </header>
 
@@ -945,7 +946,7 @@ body.theme-neon .neon-choice {
   }
 
   function updateSoundBtn() {
-    soundBtn.textContent = state.soundOn ? "🔊" : "🔇";
+    soundBtn.innerHTML = iconSvg(state.soundOn ? "speaker.wave.1.fill" : "speaker.slash.fill");
   }
   updateSoundBtn();
   soundBtn.addEventListener("click", () => {

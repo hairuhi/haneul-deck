@@ -322,18 +322,34 @@ class HaneulDeckGUI:
         )
         self.status_badge.pack(side="left")
 
-        # Theme controls (center)
+        # Theme controls (center) — explicit pill buttons for crisp active/inactive contrast
         theme_box = ctk.CTkFrame(self.header_frame, fg_color="transparent")
         theme_box.grid(row=0, column=1, padx=8, pady=10)
 
-        self.theme_seg = ctk.CTkSegmentedButton(
-            theme_box,
-            values=["☁ 하늘탭 디자인", "⚡ 네온 글로우"],
-            command=self._on_theme_segment_changed,
-            corner_radius=14,
+        self.theme_pill = ctk.CTkFrame(theme_box, corner_radius=16)
+        self.theme_pill.pack(side="left", padx=(0, 8))
+
+        self.btn_theme_haneul = ctk.CTkButton(
+            self.theme_pill,
+            text="☁ 하늘탭 디자인",
+            command=lambda: self._on_theme_segment_changed("haneul"),
+            corner_radius=13,
+            height=30,
+            width=120,
             font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold"),
         )
-        self.theme_seg.pack(side="left", padx=(0, 8))
+        self.btn_theme_haneul.pack(side="left", padx=(3, 2), pady=3)
+
+        self.btn_theme_neon = ctk.CTkButton(
+            self.theme_pill,
+            text="⚡ 네온 글로우",
+            command=lambda: self._on_theme_segment_changed("neon"),
+            corner_radius=13,
+            height=30,
+            width=112,
+            font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold"),
+        )
+        self.btn_theme_neon.pack(side="left", padx=(2, 3), pady=3)
 
         self.sky_var = ctk.StringVar(value=SKY_LABELS.get(self.config_data.get("haneulSky", "auto"), "지금 시각에 맞춰"))
         self.sky_menu = ctk.CTkOptionMenu(
@@ -341,7 +357,7 @@ class HaneulDeckGUI:
             values=[SKY_LABELS[k] for k in VALID_SKY_MODES],
             variable=self.sky_var,
             command=self._on_sky_changed,
-            width=138,
+            width=136,
             corner_radius=12,
             font=ctk.CTkFont(family="Malgun Gothic", size=12),
         )
@@ -423,8 +439,8 @@ class HaneulDeckGUI:
         # ── Main Content (Left: Button Grid, Right: Inspector) ──
         content = ctk.CTkFrame(self.root, fg_color="transparent")
         content.grid(row=2, column=0, sticky="nsew", padx=18, pady=(0, 10))
-        content.grid_columnconfigure(0, weight=3)
-        content.grid_columnconfigure(1, weight=2)
+        content.grid_columnconfigure(0, weight=1)
+        content.grid_columnconfigure(1, weight=0, minsize=400)
         content.grid_rowconfigure(0, weight=1)
 
         self.grid_card = ctk.CTkFrame(content, corner_radius=24, border_width=1)
@@ -444,44 +460,44 @@ class HaneulDeckGUI:
         self.slot_buttons: List[ctk.CTkButton] = []
 
         # Inspector Panel
-        self.inspector_card = ctk.CTkScrollableFrame(content, corner_radius=24, border_width=1)
+        self.inspector_card = ctk.CTkScrollableFrame(content, width=376, corner_radius=24, border_width=1)
         self.inspector_card.grid(row=0, column=1, sticky="nsew")
         self.inspector_card.grid_columnconfigure(0, weight=1)
 
         self.insp_title = ctk.CTkLabel(
             self.inspector_card,
             text="버튼 편집",
-            font=ctk.CTkFont(family="Malgun Gothic", size=16, weight="bold"),
+            font=ctk.CTkFont(family="Malgun Gothic", size=15, weight="bold"),
         )
-        self.insp_title.grid(row=0, column=0, sticky="w", padx=16, pady=(10, 8))
+        self.insp_title.grid(row=0, column=0, sticky="w", padx=10, pady=(8, 6))
 
         self.lbl_name_caption = self._add_caption("버튼 이름", 1)
-        self.entry_label = ctk.CTkEntry(self.inspector_card, corner_radius=12, height=34)
-        self.entry_label.grid(row=2, column=0, sticky="ew", padx=16, pady=(0, 8))
+        self.entry_label = ctk.CTkEntry(self.inspector_card, corner_radius=12, height=32)
+        self.entry_label.grid(row=2, column=0, sticky="ew", padx=10, pady=(0, 6))
 
         self.lbl_sub_caption = self._add_caption("보조 설명", 3)
-        self.entry_subtitle = ctk.CTkEntry(self.inspector_card, corner_radius=12, height=34)
-        self.entry_subtitle.grid(row=4, column=0, sticky="ew", padx=16, pady=(0, 8))
+        self.entry_subtitle = ctk.CTkEntry(self.inspector_card, corner_radius=12, height=32)
+        self.entry_subtitle.grid(row=4, column=0, sticky="ew", padx=10, pady=(0, 6))
 
         self.lbl_icon_caption = self._add_caption("SF Symbol 아이콘 (iPhone XR)", 5)
         self.symbol_var = ctk.StringVar(value=SF_SYMBOLS[0])
         self.symbol_menu = ctk.CTkOptionMenu(
-            self.inspector_card, values=SF_SYMBOLS, variable=self.symbol_var, corner_radius=12, height=34
+            self.inspector_card, values=SF_SYMBOLS, variable=self.symbol_var, corner_radius=12, height=32
         )
-        self.symbol_menu.grid(row=6, column=0, sticky="ew", padx=16, pady=(0, 8))
+        self.symbol_menu.grid(row=6, column=0, sticky="ew", padx=10, pady=(0, 6))
 
         self.lbl_color_caption = self._add_caption("강조 / 네온 색상", 7)
         self.selected_color = NEON_COLORS[0][1]
         self.swatch_frame = ctk.CTkFrame(self.inspector_card, fg_color="transparent")
-        self.swatch_frame.grid(row=8, column=0, sticky="w", padx=16, pady=(0, 8))
+        self.swatch_frame.grid(row=8, column=0, sticky="w", padx=10, pady=(0, 6))
         self.swatch_buttons: Dict[str, ctk.CTkButton] = {}
         for _, hex_col in NEON_COLORS:
             b = ctk.CTkButton(
                 self.swatch_frame,
                 text="",
-                width=28,
-                height=28,
-                corner_radius=14,
+                width=26,
+                height=26,
+                corner_radius=13,
                 fg_color=hex_col,
                 hover_color=hex_col,
                 border_width=2,
@@ -497,18 +513,18 @@ class HaneulDeckGUI:
             values=list(ACTION_TYPE_LABELS.values()),
             variable=self.action_type_var,
             corner_radius=12,
-            height=34,
+            height=32,
         )
-        self.action_type_menu.grid(row=10, column=0, sticky="ew", padx=16, pady=(0, 8))
+        self.action_type_menu.grid(row=10, column=0, sticky="ew", padx=10, pady=(0, 6))
 
-        self.lbl_payload_caption = self._add_caption("실행 값 (예: win+shift+s, play_pause, https://...)", 11)
+        self.lbl_payload_caption = self._add_caption("실행 값 (예: win+shift+s, https://...)", 11)
         payload_row = ctk.CTkFrame(self.inspector_card, fg_color="transparent")
-        payload_row.grid(row=12, column=0, sticky="ew", padx=16, pady=(0, 6))
+        payload_row.grid(row=12, column=0, sticky="ew", padx=10, pady=(0, 6))
         payload_row.grid_columnconfigure(0, weight=1)
-        self.entry_payload = ctk.CTkEntry(payload_row, corner_radius=12, height=34)
+        self.entry_payload = ctk.CTkEntry(payload_row, corner_radius=12, height=32)
         self.entry_payload.grid(row=0, column=0, sticky="ew", padx=(0, 6))
         self.browse_btn = ctk.CTkButton(
-            payload_row, text="파일 찾기", width=74, height=34, corner_radius=12, command=self._browse_payload
+            payload_row, text="파일 찾기", width=72, height=32, corner_radius=12, command=self._browse_payload
         )
         self.browse_btn.grid(row=0, column=1)
 
@@ -520,9 +536,9 @@ class HaneulDeckGUI:
             variable=self.quick_var,
             command=self._apply_quick_preset,
             corner_radius=12,
-            height=30,
+            height=28,
         )
-        self.quick_menu.grid(row=13, column=0, sticky="ew", padx=16, pady=(0, 10))
+        self.quick_menu.grid(row=13, column=0, sticky="ew", padx=10, pady=(0, 8))
 
         self.toggle_var = ctk.BooleanVar(value=False)
         self.toggle_switch = ctk.CTkSwitch(
@@ -531,29 +547,29 @@ class HaneulDeckGUI:
             variable=self.toggle_var,
             font=ctk.CTkFont(family="Malgun Gothic", size=12),
         )
-        self.toggle_switch.grid(row=14, column=0, sticky="w", padx=16, pady=(0, 14))
+        self.toggle_switch.grid(row=14, column=0, sticky="w", padx=10, pady=(0, 10))
 
         self.save_btn = ctk.CTkButton(
             self.inspector_card,
             text="💾 저장 및 아이폰 즉시 반영",
             command=self._save_selected_button,
-            height=40,
+            height=38,
             corner_radius=14,
             font=ctk.CTkFont(family="Malgun Gothic", size=13, weight="bold"),
         )
-        self.save_btn.grid(row=15, column=0, sticky="ew", padx=16, pady=(0, 6))
+        self.save_btn.grid(row=15, column=0, sticky="ew", padx=10, pady=(0, 6))
 
         sub_btns = ctk.CTkFrame(self.inspector_card, fg_color="transparent")
-        sub_btns.grid(row=16, column=0, sticky="ew", padx=16, pady=(0, 12))
+        sub_btns.grid(row=16, column=0, sticky="ew", padx=10, pady=(0, 10))
         sub_btns.grid_columnconfigure((0, 1), weight=1)
 
         self.test_btn = ctk.CTkButton(
-            sub_btns, text="▶ PC에서 테스트", command=self._test_selected_button, height=34, corner_radius=12
+            sub_btns, text="▶ PC에서 테스트", command=self._test_selected_button, height=32, corner_radius=12
         )
         self.test_btn.grid(row=0, column=0, sticky="ew", padx=(0, 4))
 
         self.clear_btn = ctk.CTkButton(
-            sub_btns, text="🗑 슬롯 비우기", command=self._clear_selected_button, height=34, corner_radius=12
+            sub_btns, text="🗑 슬롯 비우기", command=self._clear_selected_button, height=32, corner_radius=12
         )
         self.clear_btn.grid(row=0, column=1, sticky="ew", padx=(4, 0))
 
@@ -571,7 +587,7 @@ class HaneulDeckGUI:
         lbl = ctk.CTkLabel(
             self.inspector_card, text=text, font=ctk.CTkFont(family="Malgun Gothic", size=12)
         )
-        lbl.grid(row=row, column=0, sticky="w", padx=16, pady=(2, 2))
+        lbl.grid(row=row, column=0, sticky="w", padx=10, pady=(2, 2))
         return lbl
 
     def _apply_theme_visuals(self) -> None:
@@ -587,12 +603,10 @@ class HaneulDeckGUI:
             self._sky_bg_image = ctk.CTkImage(light_image=img, dark_image=img, size=(1600, 120))
             self.sky_banner_label.configure(image=self._sky_bg_image)
             self.sky_banner_label.lower()
-            self.theme_seg.set("☁ 하늘탭 디자인")
             self.sky_menu.configure(state="normal")
         else:
             self.sky_banner_label.configure(image=None)
             self.sky_banner_label.configure(fg_color=pal["bg"])
-            self.theme_seg.set("⚡ 네온 글로우")
             self.sky_menu.configure(state="disabled")
 
         self.sky_var.set(SKY_LABELS.get(sky_mode, "지금 시각에 맞춰"))
@@ -629,13 +643,17 @@ class HaneulDeckGUI:
                 text_color=pal["ink"],
             )
 
-        self.theme_seg.configure(
-            fg_color=pal["hover"],
-            selected_color=pal["active"],
-            selected_hover_color=pal["active"],
-            unselected_color=pal["hover"],
-            unselected_hover_color=pal["field"],
-            text_color=pal["ink"],
+        self.theme_pill.configure(fg_color=pal["hover"])
+        is_haneul = theme == "haneul"
+        self.btn_theme_haneul.configure(
+            fg_color=pal["active"] if is_haneul else "transparent",
+            text_color=pal["active_ink"] if is_haneul else pal["ink"],
+            hover_color=pal["active"] if is_haneul else pal["field"],
+        )
+        self.btn_theme_neon.configure(
+            fg_color=pal["active"] if not is_haneul else "transparent",
+            text_color=pal["active_ink"] if not is_haneul else pal["ink"],
+            hover_color=pal["active"] if not is_haneul else pal["field"],
         )
 
         self.qr_btn.configure(fg_color=pal["active"], text_color=pal["active_ink"], hover_color=pal["accent"])
@@ -884,7 +902,7 @@ class HaneulDeckGUI:
         self.toast_var.set(f"슬롯 {self.selected_slot + 1}을 비웠습니다.")
 
     def _on_theme_segment_changed(self, value: str) -> None:
-        theme = "haneul" if "하늘" in value else "neon"
+        theme = "haneul" if (value == "haneul" or "하늘" in value) else "neon"
         sky = self.config_data.get("haneulSky", "auto")
         theme, sky = self.store.update_theme(theme=theme, haneul_sky=sky)
         self.config_data["theme"] = theme
@@ -950,7 +968,10 @@ class HaneulDeckGUI:
         pal = _theme_palette(self.config_data.get("theme", "haneul"), self.config_data.get("haneulSky", "auto"))
         win = ctk.CTkToplevel(self.root)
         win.title("하늘덱 — 아이폰 XR 연결 QR")
-        win.geometry("450x625")
+        self.root.update_idletasks()
+        mx = max(20, self.root.winfo_x() + (self.root.winfo_width() - 450) // 2)
+        my = max(20, self.root.winfo_y() + (self.root.winfo_height() - 625) // 2)
+        win.geometry(f"450x625+{mx}+{my}")
         win.resizable(False, False)
         win.configure(fg_color=pal["card"])
         win.attributes("-topmost", True)
