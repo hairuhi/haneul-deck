@@ -35,6 +35,7 @@ def check_for_update(current_version: str = APP_VERSION) -> Dict[str, Any]:
         GITHUB_LATEST_API,
         headers={
             "Accept": "application/vnd.github+json",
+            "Cache-Control": "no-cache",
             "User-Agent": f"HaneulDeck/{current_version}",
         },
     )
@@ -74,46 +75,77 @@ def download_and_launch_updater(
     if not exe_url:
         raise RuntimeError("릴리스에서 HaneulDeck.exe 다운로드 주소를 찾지 못했습니다.")
 
+    is_frozen_win = sys.platform == "win32" and getattr(sys, "frozen", False)
+    current_exe = Path(sys.executable).resolve() if is_frozen_win else None
     tmp_dir = Path(tempfile.gettempdir())
-    staged_exe = tmp_dir / "HaneulDeck_update.exe"
+    staged_exe = (
+        current_exe.with_name("HaneulDeck_update.exe")
+        if current_exe is not None
+        else tmp_dir / "HaneulDeck_update.exe"
+    )
+
     log("⬇ 최신 HaneulDeck.exe 다운로드 중...")
     req = urllib.request.Request(exe_url, headers={"User-Agent": f"HaneulDeck/{APP_VERSION}"})
-    with urllib.request.urlopen(req, timeout=60) as resp, open(staged_exe, "wb") as out:
-        while True:
-            chunk = resp.read(65536)
-            if not chunk:
-                break
-            out.write(chunk)
+    try:
+        with urllib.request.urlopen(req, timeout=90) as resp, open(staged_exe, "wb") as out:
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                out.write(chunk)
+    except PermissionError:
+        staged_exe = tmp_dir / "HaneulDeck_update.exe"
+        with urllib.request.urlopen(req, timeout=90) as resp, open(staged_exe, "wb") as out:
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                out.write(chunk)
 
     if not staged_exe.exists() or staged_exe.stat().st_size < 1_000_000:
         raise RuntimeError("다운로드된 파일이 올바르지 않습니다.")
     log(f"✓ 다운로드 완료 ({staged_exe.stat().st_size // (1024 * 1024)} MB)")
 
-    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+    if not is_frozen_win or current_exe is None:
         log(f"ℹ 개발 모드입니다. 파일 저장 위치: {staged_exe}")
         return False
 
-    current_exe = Path(sys.executable).resolve()
+    pid = os.getpid()
     bat_path = tmp_dir / "haneuldeck_apply_update.bat"
     bat_content = (
         "@echo off\r\n"
+        "chcp 65001 > nul\r\n"
         "setlocal\r\n"
+        "set COUNT=0\r\n"
         "ping 127.0.0.1 -n 3 > nul\r\n"
         ":retry\r\n"
         f'move /y "{staged_exe}" "{current_exe}" > nul 2>&1\r\n'
         "if errorlevel 1 (\r\n"
+        "  set /a COUNT+=1\r\n"
+        f"  if %COUNT% GEQ 5 taskkill /F /PID {pid} > nul 2>&1\r\n"
+        "  if %COUNT% GEQ 20 goto fail\r\n"
         "  ping 127.0.0.1 -n 2 > nul\r\n"
         "  goto retry\r\n"
         ")\r\n"
         f'start "" "{current_exe}"\r\n'
         'del "%~f0"\r\n'
+        "exit /b 0\r\n"
+        ":fail\r\n"
+        'del "%~f0"\r\n'
+        "exit /b 1\r\n"
     )
     bat_path.write_text(bat_content, encoding="utf-8")
 
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+    clean_env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("_MEI", "PYINSTALLER", "TCL_LIBRARY", "TK_LIBRARY"))
+    }
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     subprocess.Popen(
         ["cmd", "/c", str(bat_path)],
         creationflags=flags,
+        env=clean_env,
         close_fds=True,
     )
     log("🔄 앱을 재시작하여 업데이트를 적용합니다...")

@@ -1376,7 +1376,11 @@ class HaneulDeckGUI:
                 try:
                     should_quit = download_and_launch_updater(exe_url, append_log)
                     if should_quit:
-                        self.root.after(300, self.quit_app)
+                        def _finish_exit() -> None:
+                            self.quit_app()
+                            import os
+                            os._exit(0)
+                        self.root.after(250, _finish_exit)
                 except Exception as exc:
                     def _err() -> None:
                         if not win.winfo_exists():
