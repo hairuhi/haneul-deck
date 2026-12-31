@@ -128,9 +128,9 @@ def _set_startup_enabled(enable: bool) -> bool:
         return False
 
 
-def _open_firewall_ports(http_port: int, udp_port: int) -> None:
+def _open_firewall_ports(http_port: int, udp_port: int, parent: Optional[Any] = None) -> None:
     if not IS_WINDOWS:
-        messagebox.showinfo("안내", "방화벽 자동 허용은 Windows 11에서만 동작합니다.")
+        messagebox.showinfo("안내", "방화벽 자동 허용은 Windows 11에서만 동작합니다.", parent=parent)
         return
     cmds = (
         f'netsh advfirewall firewall delete rule name="HaneulDeck TCP" >nul 2>&1 & '
@@ -144,11 +144,12 @@ def _open_firewall_ports(http_port: int, udp_port: int) -> None:
             messagebox.showinfo(
                 "방화벽 허용 요청됨",
                 f"관리자 권한 승인 창(UAC)에서 [예]를 눌러주세요.\nTCP {http_port}, UDP {udp_port} 포트가 허용됩니다.",
+                parent=parent,
             )
         else:
-            messagebox.showwarning("취소됨", "방화벽 규칙 추가가 취소되었거나 실패했습니다.")
+            messagebox.showwarning("취소됨", "방화벽 규칙 추가가 취소되었거나 실패했습니다.", parent=parent)
     except Exception as exc:
-        messagebox.showerror("오류", f"방화벽 규칙 추가 실패: {exc}")
+        messagebox.showerror("오류", f"방화벽 규칙 추가 실패: {exc}", parent=parent)
 
 
 def _theme_palette(theme: str, sky_mode: str) -> Dict[str, str]:
@@ -1072,7 +1073,7 @@ class HaneulDeckGUI:
         ctk.CTkButton(
             win,
             text=f"🛡 방화벽 포트({self.server.bound_port}/{self.server.udp_port}) 자동 허용",
-            command=lambda: _open_firewall_ports(self.server.bound_port, self.server.udp_port),
+            command=lambda: _open_firewall_ports(self.server.bound_port, self.server.udp_port, parent=win),
             corner_radius=14,
             height=38,
             fg_color=pal["active"],

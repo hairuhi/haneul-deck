@@ -158,8 +158,8 @@ def connect_and_launch_scr01(
                     pass
                 break
 
-    if force_reinstall or ANDROID_PACKAGE not in pkg_out or installed_vc < 5:
-        apk = ensure_apk(log, force_download=True if (force_reinstall or installed_vc < 5) else False)
+    if force_reinstall or ANDROID_PACKAGE not in pkg_out or installed_vc < 6:
+        apk = ensure_apk(log, force_download=True if (force_reinstall or installed_vc < 6) else False)
         log("📲 SCR01에 하늘덱 앱 설치/업데이트 중...")
         irc, iout, ierr = _run_adb(adb, ["-s", serial, "install", "-r", str(apk)], timeout=90.0)
         if irc != 0 or "Success" not in iout:
@@ -183,12 +183,16 @@ def connect_and_launch_scr01(
     if rrc != 0:
         raise RuntimeError(f"adb reverse 실패: {rerr or rout}")
 
+    # Pass all PC LAN/Wi-Fi URLs so SCR01 can seamlessly fall back to Wi-Fi when USB is unplugged
+    from server import get_all_lan_ips
+    pc_urls = ",".join(f"http://{ip}:{port}/" for ip in get_all_lan_ips() if ip != "127.0.0.1")
+
     # Launch Haneul Deck directly over the locked router UI
     log("🚀 SCR01 화면에 하늘덱 실행 중...")
-    lrc, lout, lerr = _run_adb(
-        adb,
-        ["-s", serial, "shell", "am", "start", "-n", ANDROID_ACTIVITY],
-    )
+    start_args = ["-s", serial, "shell", "am", "start", "-n", ANDROID_ACTIVITY]
+    if pc_urls:
+        start_args.extend(["--es", "pc_urls", pc_urls])
+    lrc, lout, lerr = _run_adb(adb, start_args)
     if lrc != 0:
         raise RuntimeError(f"앱 실행 실패: {lerr or lout}")
 

@@ -334,28 +334,36 @@ class HaneulDeckServer:
                 pass
 
     async def _udp_beacon_loop(self, stop_event: asyncio.Event) -> None:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        sock.setblocking(False)
-        try:
-            while not stop_event.is_set():
-                payload = json.dumps(self.info_payload(), ensure_ascii=False).encode("utf-8")
-                targets = {"255.255.255.255"}
-                for ip in get_all_lan_ips():
-                    parts = ip.split(".")
-                    if len(parts) == 4 and ip != "127.0.0.1":
-                        targets.add(f"{parts[0]}.{parts[1]}.{parts[2]}.255")
-                for target in targets:
+        while not stop_event.is_set():
+            base_info = self.info_payload()
+            for ip in get_all_lan_ips():
+                parts = ip.split(".")
+                if len(parts) != 4 or ip == "127.0.0.1":
+                    continue
+                per_nic = dict(base_info)
+                per_nic["ip"] = ip
+                payload = json.dumps(per_nic, ensure_ascii=False).encode("utf-8")
+                subnet_bcast = f"{parts[0]}.{parts[1]}.{parts[2]}.255"
+                sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                try:
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                    sock.bind((ip, 0))
+                    for target in (subnet_bcast, "255.255.255.255"):
+                        try:
+                            sock.sendto(payload, (target, self.udp_port))
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+                finally:
                     try:
-                        sock.sendto(payload, (target, self.udp_port))
+                        sock.close()
                     except Exception:
                         pass
-                try:
-                    await asyncio.wait_for(stop_event.wait(), timeout=2.0)
-                except asyncio.TimeoutError:
-                    pass
-        finally:
-            sock.close()
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=2.0)
+            except asyncio.TimeoutError:
+                pass
 
     async def _run_async(self) -> None:
         self._stop_event = asyncio.Event()

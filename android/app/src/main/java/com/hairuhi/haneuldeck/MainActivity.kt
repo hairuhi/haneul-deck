@@ -69,6 +69,9 @@ class MainActivity : Activity() {
         }
 
         val prefs = getSharedPreferences("haneul_deck", Context.MODE_PRIVATE)
+        intent.getStringExtra("pc_urls")?.takeIf { it.isNotBlank() }?.let { urls ->
+            prefs.edit().putString("pc_urls", urls).apply()
+        }
         currentTargetUrl = prefs.getString("last_url", "http://127.0.0.1:8765/") ?: "http://127.0.0.1:8765/"
         currentBrightness = prefs.getFloat("brightness", 0.85f).coerceIn(0.08f, 1.0f)
         applyWindowBrightness(currentBrightness)
@@ -100,8 +103,12 @@ class MainActivity : Activity() {
                         error: WebResourceError?
                     ) {
                         if (request?.isForMainFrame == true) {
+                            val wasShowing = isShowingDeck
                             isShowingDeck = false
                             showWaitingScreen()
+                            if (wasShowing) {
+                                mainHandler.postDelayed({ probeAndConnect() }, 400)
+                            }
                         }
                     }
                 }
@@ -280,13 +287,30 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun candidateUrls(): List<String> {
+        val prefs = getSharedPreferences("haneul_deck", Context.MODE_PRIVATE)
+        val saved = (prefs.getString("pc_urls", "") ?: "")
+            .split(",")
+            .map { it.trim() }
+            .filter { it.startsWith("http") }
+        return (listOf("http://127.0.0.1:8765/", currentTargetUrl) + saved).distinct()
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        intent?.getStringExtra("pc_urls")?.takeIf { it.isNotBlank() }?.let { urls ->
+            getSharedPreferences("haneul_deck", Context.MODE_PRIVATE)
+                .edit().putString("pc_urls", urls).apply()
+        }
+    }
+
     private fun probeAndConnect() {
         if (nativeMode) {
             probeAndConnectNative()
             return
         }
         thread {
-            val candidates = listOf(currentTargetUrl, "http://127.0.0.1:8765/").distinct()
+            val candidates = candidateUrls()
             for (url in candidates) {
                 if (isReachable(url)) {
                     mainHandler.post {
@@ -309,7 +333,7 @@ class MainActivity : Activity() {
 
     private fun probeAndConnectNative() {
         thread {
-            val candidates = listOf(currentTargetUrl, "http://127.0.0.1:8765/").distinct()
+            val candidates = candidateUrls()
             for (url in candidates) {
                 val deck = fetchDeckJson(url)
                 if (deck != null) {
