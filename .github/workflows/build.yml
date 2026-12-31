@@ -103,6 +103,7 @@ jobs:
             --hidden-import comtypes `
             --hidden-import comtypes.stream `
             --hidden-import pycaw `
+            --hidden-import web_client `
             windows/main.py
           if (-not (Test-Path "dist/HaneulDeck.exe")) {
             throw "dist/HaneulDeck.exe was not generated"
@@ -117,7 +118,7 @@ jobs:
           if-no-files-found: error
 
   publish-release:
-    name: Publish GitHub Release v1.0.0
+    name: Publish GitHub Release v1.1.0
     needs: [build-ios, build-windows]
     runs-on: ubuntu-latest
     steps:
@@ -142,19 +143,22 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: "하늘덱 (Haneul Deck) v1.0.0"
+          tag_name: v1.1.0
+          name: "하늘덱 (Haneul Deck) v1.1.0 — 만료 없는 영구 홈 화면 앱 + 네이티브 IPA"
           body: |
-            ## 하늘덱 (Haneul Deck) v1.0.0
+            ## 하늘덱 (Haneul Deck) v1.1.0
 
-            안 쓰는 **아이폰 XR**을 **Windows 11**용 애니메이션 스트림덱으로 바꾸는 앱입니다.
-            [하늘탭 (Haneul Tabs)](https://github.com/hairuhi/haneul-tabs)의 하늘/유리 디자인과 **네온 글로우** 테마를 실시간으로 전환할 수 있습니다.
+            **7일 만료 걱정을 완전히 없앤 버전입니다!**
+
+            ### 새로운 기능
+            - **만료 없는 영구 홈 화면 앱 내장 (`HaneulDeck.exe`):** Windows 11에서 실행 후 아이폰 **기본 카메라**로 QR 코드를 스캔하고 Safari **`공유(⬆️) → 홈 화면에 추가`**를 누르면, Apple 계정·사이드로딩·7일 갱신 없이 **평생 쓰는 전체화면 하늘덱 앱**이 설치됩니다! (하늘탭/네온 60fps 애니메이션 + iOS 18 탭틱 진동 + 터치음 토글 지원)
+            - **iOS 15.0+ 호환 확대 (`HaneulDeck.ipa`):** 아이폰 XR이 `iOS 15.0 ~ 16.6.1` 또는 `17.0`이라면 **TrollStore 2**로 영구 네이티브 설치도 가능합니다.
 
             ### 다운로드 파일
-            - **`HaneulDeck.exe`** — Windows 11 PC용 서버 + 비주얼 버튼 편집기 (단독 실행 파일)
-            - **`HaneulDeck.ipa`** — 아이폰 XR용 순수 SwiftUI 네이티브 앱 (Sideloadly / SideStore로 설치)
+            - **`HaneulDeck.exe`** — Windows 11 PC용 서버 + 내장 영구 홈 화면 앱 + 비주얼 편집기
+            - **`HaneulDeck.ipa`** — 아이폰 XR용 순수 SwiftUI 네이티브 앱 (`iOS 15.0+`)
 
-            자세한 설치 및 연결 방법은 저장소의 `README.md`를 참고해 주세요.
+            자세한 설치 방법은 저장소의 `README.md`를 참고해 주세요.
           files: |
             release_assets/HaneulDeck.exe
             release_assets/HaneulDeck.ipa

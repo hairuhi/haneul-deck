@@ -6,6 +6,7 @@ import ctypes
 import sys
 import threading
 import tkinter as tk
+import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox
 from typing import Any, Dict, List, Optional, Tuple
@@ -33,22 +34,13 @@ from presets import (
     VALID_SKY_MODES,
     resolve_sky_tone,
 )
-from server import HaneulDeckServer, get_all_lan_ips, get_primary_lan_ip
+from server import HaneulDeckServer, get_all_lan_ips, get_primary_lan_ip, resource_path
 
 STARTUP_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 STARTUP_REG_NAME = "HaneulDeck"
 
 ACTION_LABEL_TO_KEY = {v: k for k, v in ACTION_TYPE_LABELS.items()}
 SKY_LABEL_TO_KEY = {v: k for k, v in SKY_LABELS.items()}
-
-
-def resource_path(rel_path: str) -> Path:
-    """Resolve asset paths safely both from source and inside a PyInstaller bundle."""
-    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-    candidate = base / rel_path
-    if candidate.exists():
-        return candidate
-    return Path(__file__).resolve().parent / rel_path
 
 
 def _hex_to_rgb(hex_color: str) -> Tuple[int, int, int]:
@@ -958,7 +950,7 @@ class HaneulDeckGUI:
         pal = _theme_palette(self.config_data.get("theme", "haneul"), self.config_data.get("haneulSky", "auto"))
         win = ctk.CTkToplevel(self.root)
         win.title("하늘덱 — 아이폰 XR 연결 QR")
-        win.geometry("430x560")
+        win.geometry("450x625")
         win.resizable(False, False)
         win.configure(fg_color=pal["card"])
         win.attributes("-topmost", True)
@@ -970,42 +962,50 @@ class HaneulDeckGUI:
 
         ctk.CTkLabel(
             win,
-            text="아이폰 XR로 QR 코드를 스캔하세요",
+            text="아이폰 기본 카메라로 스캔하세요",
             font=ctk.CTkFont(family="Malgun Gothic", size=17, weight="bold"),
             text_color=pal["ink"],
-        ).pack(pady=(22, 6))
+        ).pack(pady=(20, 6))
 
         ctk.CTkLabel(
             win,
-            text="PC와 아이폰 XR이 같은 Wi-Fi 공유기에 연결되어 있어야 합니다.",
+            text=(
+                "Safari에서 [공유 ⬆️ → 홈 화면에 추가]를 누르면\n"
+                "7일 만료 없는 영구 전체화면 앱으로 설치됩니다!\n"
+                "(HaneulDeck.ipa 앱에서도 같은 QR로 바로 연결됩니다)"
+            ),
             font=ctk.CTkFont(family="Malgun Gothic", size=12),
             text_color=pal["ink_dim"],
-        ).pack(pady=(0, 14))
+            justify="center",
+        ).pack(pady=(0, 12))
 
         qr = qrcode.QRCode(border=2, box_size=8)
         qr.add_data(uri)
         qr.make(fit=True)
         qr_img = qr.make_image(fill_color="#111A33", back_color="#FFFFFF").convert("RGB")
-        self._qr_ctk_img = ctk.CTkImage(light_image=qr_img, dark_image=qr_img, size=(240, 240))
+        self._qr_ctk_img = ctk.CTkImage(light_image=qr_img, dark_image=qr_img, size=(230, 230))
 
         qr_holder = ctk.CTkFrame(win, fg_color="#FFFFFF", corner_radius=20)
-        qr_holder.pack(pady=6)
+        qr_holder.pack(pady=4)
         ctk.CTkLabel(qr_holder, text="", image=self._qr_ctk_img).pack(padx=12, pady=12)
 
-        ip_text = "\n".join(f"• {ip}:{self.server.bound_port}" for ip in ips)
+        ip_text = "\n".join(f"• http://{ip}:{self.server.bound_port}" for ip in ips)
         ctk.CTkLabel(
             win,
-            text=f"직접 입력용 주소:\n{ip_text}",
+            text=f"직접 접속 주소:\n{ip_text}",
             font=ctk.CTkFont(family="Malgun Gothic", size=12),
             text_color=pal["ink"],
-        ).pack(pady=(12, 6))
+        ).pack(pady=(10, 8))
 
-        ctk.CTkLabel(
+        ctk.CTkButton(
             win,
-            text=uri,
-            font=ctk.CTkFont(size=11),
-            text_color=pal["ink_dim"],
-        ).pack(pady=(0, 14))
+            text="🌐 PC 브라우저에서 미리보기",
+            command=lambda: webbrowser.open(uri),
+            corner_radius=14,
+            height=36,
+            fg_color=pal["hover"],
+            text_color=pal["ink"],
+        ).pack(pady=(0, 8), padx=32, fill="x")
 
         ctk.CTkButton(
             win,

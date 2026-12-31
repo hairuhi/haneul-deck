@@ -17,8 +17,51 @@ if str(WINDOWS_DIR) not in sys.path:
 
 from config_store import ConfigStore  # noqa: E402
 from engine import DeckEngine  # noqa: E402
-from presets import APP_NAME, SKY_TONES, resolve_sky_tone  # noqa: E402
+from presets import APP_NAME, SF_SYMBOLS, SKY_TONES, resolve_sky_tone  # noqa: E402
 from server import HaneulDeckServer  # noqa: E402
+import web_client  # noqa: E402
+
+
+def test_zero_expiry_pwa_endpoints_and_icons() -> None:
+    missing = [sym for sym in SF_SYMBOLS if sym not in web_client.SVGS]
+    assert not missing, f"Missing inline SVGs for SF Symbols: {missing}"
+
+    async def _run() -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = ConfigStore(path=Path(tmp) / "config.json")
+            server = HaneulDeckServer(
+                store=store,
+                engine=DeckEngine(),
+                host="127.0.0.1",
+                http_port=0,
+                enable_udp=False,
+            )
+            server.start_background()
+            try:
+                assert server.pairing_uri("192.168.0.10").startswith("http://192.168.0.10:")
+                base_url = f"http://127.0.0.1:{server.bound_port}"
+                async with aiohttp.ClientSession() as session:
+                    async with session.get(f"{base_url}/") as resp:
+                        assert resp.status == 200
+                        assert "text/html" in resp.headers.get("Content-Type", "")
+                        html = await resp.text()
+                        assert "apple-mobile-web-app-capable" in html
+                        assert "하늘덱" in html
+                        assert "switch" in html
+
+                    async with session.get(f"{base_url}/manifest.json") as resp:
+                        assert resp.status == 200
+                        manifest = await resp.json()
+                        assert manifest["display"] == "fullscreen"
+
+                    async with session.get(f"{base_url}/apple-touch-icon.png") as resp:
+                        assert resp.status == 200
+                        raw = await resp.read()
+                        assert raw.startswith(b"\x89PNG")
+            finally:
+                server.stop()
+
+    asyncio.run(_run())
 
 
 def test_sky_tone_interpolation() -> None:

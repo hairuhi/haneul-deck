@@ -69,7 +69,7 @@ struct QRScannerSheet: View {
                             HStack(spacing: 8) {
                                 TextField("예: 192.168.0.10:8765", text: $manualAddress)
                                     .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
+                                    .disableAutocorrection(true)
                                     .keyboardType(.URL)
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 8)

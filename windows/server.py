@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 import socket
+import sys
 import threading
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set
 
 from aiohttp import WSMsgType, web
@@ -13,6 +15,16 @@ from aiohttp import WSMsgType, web
 from config_store import ConfigStore
 from engine import DeckEngine
 from presets import APP_NAME, APP_VERSION, DEFAULT_HTTP_PORT, DEFAULT_UDP_PORT
+import web_client
+
+
+def resource_path(rel_path: str) -> Path:
+    """Resolve asset paths safely both from source and inside a PyInstaller bundle."""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    candidate = base / rel_path
+    if candidate.exists():
+        return candidate
+    return Path(__file__).resolve().parent / rel_path
 
 
 def get_primary_lan_ip() -> str:
@@ -107,7 +119,7 @@ class HaneulDeckServer:
 
     def pairing_uri(self, ip: Optional[str] = None) -> str:
         target_ip = ip or get_primary_lan_ip()
-        return f"haneuldeck://connect?host={target_ip}&port={self.bound_port}"
+        return f"http://{target_ip}:{self.bound_port}"
 
     def build_deck_sync_payload(self) -> Dict[str, Any]:
         cfg = self.store.get()
@@ -130,9 +142,31 @@ class HaneulDeckServer:
 
     def create_app(self) -> web.Application:
         app = web.Application()
+        app.router.add_get("/", self._handle_index)
+        app.router.add_get("/manifest.json", self._handle_manifest)
+        app.router.add_get("/apple-touch-icon.png", self._handle_icon)
+        app.router.add_get("/icon-512.png", self._handle_icon)
+        app.router.add_get("/favicon.ico", self._handle_icon)
         app.router.add_get("/api/info", self._handle_info)
         app.router.add_get("/ws", self._handle_ws)
         return app
+
+    async def _handle_index(self, _request: web.Request) -> web.Response:
+        return web.Response(
+            text=web_client.render_pwa_html(),
+            content_type="text/html",
+            charset="utf-8",
+            headers={"Cache-Control": "no-store"},
+        )
+
+    async def _handle_manifest(self, _request: web.Request) -> web.Response:
+        return web.json_response(web_client.MANIFEST_JSON)
+
+    async def _handle_icon(self, _request: web.Request) -> web.Response:
+        icon_file = resource_path("assets/icon.png")
+        if icon_file.exists():
+            return web.Response(body=icon_file.read_bytes(), content_type="image/png")
+        return web.Response(status=404, text="icon not found")
 
     async def _handle_info(self, _request: web.Request) -> web.Response:
         return web.json_response(self.info_payload())
