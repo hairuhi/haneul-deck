@@ -163,7 +163,13 @@ def connect_and_launch_scr01(
         log("📲 SCR01에 하늘덱 앱 설치/업데이트 중...")
         irc, iout, ierr = _run_adb(adb, ["-s", serial, "install", "-r", str(apk)], timeout=90.0)
         if irc != 0 or "Success" not in iout:
-            raise RuntimeError(f"APK 설치 실패: {ierr or iout}")
+            combined = f"{ierr}\n{iout}"
+            if "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in combined:
+                log("⚠ 서명이 다른 구버전 앱이 있어 기존 앱을 제거한 뒤 다시 설치합니다...")
+                _run_adb(adb, ["-s", serial, "uninstall", ANDROID_PACKAGE], timeout=30.0)
+                irc, iout, ierr = _run_adb(adb, ["-s", serial, "install", str(apk)], timeout=90.0)
+            if irc != 0 or "Success" not in iout:
+                raise RuntimeError(f"APK 설치 실패: {ierr or iout}")
         log("✓ 하늘덱 앱 설치 완료!")
     else:
         log("✓ 하늘덱 앱이 최신 버전입니다.")
