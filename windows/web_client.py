@@ -915,6 +915,15 @@ body.theme-neon .neon-choice {
       try { window.AndroidHaneulBridge.goHome(); } catch (_) {}
     });
   }
+  const connPill = document.getElementById("conn-pill");
+  if (isAndroidApp && connPill && window.AndroidHaneulBridge.openIpPrompt) {
+    connPill.style.cursor = "pointer";
+    connPill.title = "터치하여 PC IP 직접 입력";
+    connPill.addEventListener("click", () => {
+      triggerHaptic();
+      try { window.AndroidHaneulBridge.openIpPrompt(); } catch (_) {}
+    });
+  }
 
   // Haptics (Android native bridge + iOS 18 WebKit <input type="checkbox" switch> + Vibration API fallback) & Optional Micro-Click
   let audioCtx = null;
@@ -1429,6 +1438,11 @@ body.theme-neon .neon-choice {
   }
 
   function scheduleReconnect() {
+    if (isAndroidApp && retryAttempt >= 2 && window.AndroidHaneulBridge && window.AndroidHaneulBridge.retryConnect) {
+      retryAttempt = 0;
+      try { window.AndroidHaneulBridge.retryConnect(); } catch (_) {}
+      return;
+    }
     const delay = Math.min(10000, Math.pow(1.6, Math.min(retryAttempt++, 5)) * 800);
     setTimeout(connectWs, delay);
   }
