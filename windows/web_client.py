@@ -785,6 +785,8 @@ body.theme-neon .neon-choice {
     </div>
 
     <span class="pill clock-pill" id="clock-pill">--:--</span>
+    <button class="icon-btn" id="bright-btn" type="button" aria-label="화면 밝기" style="display:none" title="화면 밝기 조절">☀️</button>
+    <button class="icon-btn" id="home-btn" type="button" aria-label="Wi-Fi 화면" style="display:none" title="Wi-Fi 화면으로">📶</button>
     <button class="icon-btn" id="sound-btn" type="button" aria-label="터치음 전환"></button>
     <button class="theme-btn" id="theme-btn" type="button">☁ 하늘</button>
   </header>
@@ -891,6 +893,49 @@ body.theme-neon .neon-choice {
     installBanner.classList.remove("show");
     localStorage.setItem("hd_hide_install", "1");
   });
+
+  // Android / Galaxy SCR01 brightness & Wi-Fi home switcher
+  const brightBtn = document.getElementById("bright-btn");
+  const homeBtn = document.getElementById("home-btn");
+  if (isAndroidApp && brightBtn && window.AndroidHaneulBridge.setBrightness) {
+    brightBtn.style.display = "inline-flex";
+    const levels = [1.0, 0.7, 0.4, 0.15];
+    const icons = ["☀️", "🌤", "🌙", "🌑"];
+    const syncBrightIcon = (val) => {
+      let idx = 0;
+      let best = 9;
+      levels.forEach((lv, i) => {
+        const d = Math.abs(lv - val);
+        if (d < best) { best = d; idx = i; }
+      });
+      brightBtn.textContent = icons[idx];
+    };
+    try {
+      if (window.AndroidHaneulBridge.getBrightness) {
+        syncBrightIcon(window.AndroidHaneulBridge.getBrightness());
+      }
+    } catch (_) {}
+    brightBtn.addEventListener("click", () => {
+      triggerHaptic();
+      let cur = 0.85;
+      try {
+        if (window.AndroidHaneulBridge.getBrightness) cur = window.AndroidHaneulBridge.getBrightness();
+      } catch (_) {}
+      const nextIdx = levels.findIndex((lv) => lv < cur - 0.05);
+      const idx = nextIdx === -1 ? 0 : nextIdx;
+      const next = levels[idx];
+      try { window.AndroidHaneulBridge.setBrightness(next); } catch (_) {}
+      brightBtn.textContent = icons[idx];
+      if (typeof showToast === "function") showToast(`화면 밝기 ${Math.round(next * 100)}%`);
+    });
+  }
+  if (isAndroidApp && homeBtn && window.AndroidHaneulBridge.goHome) {
+    homeBtn.style.display = "inline-flex";
+    homeBtn.addEventListener("click", () => {
+      triggerHaptic();
+      try { window.AndroidHaneulBridge.goHome(); } catch (_) {}
+    });
+  }
 
   // Haptics (Android native bridge + iOS 18 WebKit <input type="checkbox" switch> + Vibration API fallback) & Optional Micro-Click
   let audioCtx = null;

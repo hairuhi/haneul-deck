@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Tuple
 
 APP_NAME = "HaneulDeck"
 APP_DISPLAY_NAME = "하늘덱 (Haneul Deck)"
-APP_VERSION = "1.2.1"
+APP_VERSION = "1.2.2"
 DEFAULT_HTTP_PORT = 8765
 DEFAULT_UDP_PORT = 8766
 

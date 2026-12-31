@@ -6,6 +6,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -17,6 +18,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -43,6 +45,7 @@ import java.net.DatagramSocket
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
+import kotlin.math.abs
 
 class MainActivity : Activity() {
 
@@ -54,6 +57,8 @@ class MainActivity : Activity() {
     private var nativeMode = false
     private var nativePageIndex = 0
     private var nativeDeckJson: JSONObject? = null
+    private var currentBrightness = 0.85f
+    private var floatingPill: TextView? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,6 +70,8 @@ class MainActivity : Activity() {
 
         val prefs = getSharedPreferences("haneul_deck", Context.MODE_PRIVATE)
         currentTargetUrl = prefs.getString("last_url", "http://127.0.0.1:8765/") ?: "http://127.0.0.1:8765/"
+        currentBrightness = prefs.getFloat("brightness", 0.85f).coerceIn(0.08f, 1.0f)
+        applyWindowBrightness(currentBrightness)
 
         try {
             val wv = WebView(this).apply {
@@ -114,6 +121,20 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        removeFloatingReturnPill()
+        applyFullscreen()
+        applyWindowBrightness(currentBrightness)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (!isFinishing) {
+            showFloatingReturnPill()
+        }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) applyFullscreen()
@@ -121,7 +142,119 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         udpRunning = false
+        removeFloatingReturnPill()
         super.onDestroy()
+    }
+
+    private fun applyWindowBrightness(level: Float) {
+        try {
+            val clamped = level.coerceIn(0.08f, 1.0f)
+            currentBrightness = clamped
+            val lp = window.attributes
+            lp.screenBrightness = clamped
+            window.attributes = lp
+            getSharedPreferences("haneul_deck", Context.MODE_PRIVATE)
+                .edit().putFloat("brightness", clamped).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun showFloatingReturnPill() {
+        if (floatingPill != null) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            return
+        }
+        try {
+            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            }
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                overlayType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.END
+                x = 24
+                y = 24
+            }
+
+            val pill = TextView(this).apply {
+                text = "☁ 하늘덱"
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                setPadding(28, 14, 28, 14)
+                background = GradientDrawable().apply {
+                    setColor(Color.argb(225, 47, 120, 196))
+                    setStroke(3, Color.argb(210, 255, 255, 255))
+                    cornerRadius = 999f
+                }
+                elevation = 12f
+            }
+
+            var startX = 0
+            var startY = 0
+            var touchX = 0f
+            var touchY = 0f
+            var moved = false
+
+            pill.setOnTouchListener { _, event ->
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = params.x
+                        startY = params.y
+                        touchX = event.rawX
+                        touchY = event.rawY
+                        moved = false
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (touchX - event.rawX).toInt()
+                        val dy = (event.rawY - touchY).toInt()
+                        if (abs(dx) > 10 || abs(dy) > 10) moved = true
+                        params.x = startX + dx
+                        params.y = startY + dy
+                        try {
+                            wm.updateViewLayout(pill, params)
+                        } catch (_: Throwable) {
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (!moved) {
+                            val intent = Intent(this@MainActivity, MainActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                            }
+                            startActivity(intent)
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+
+            wm.addView(pill, params)
+            floatingPill = pill
+        } catch (_: Throwable) {
+            floatingPill = null
+        }
+    }
+
+    private fun removeFloatingReturnPill() {
+        val pill = floatingPill ?: return
+        floatingPill = null
+        try {
+            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            wm.removeViewImmediate(pill)
+        } catch (_: Throwable) {
+        }
     }
 
     private fun applyFullscreen() {
@@ -347,6 +480,24 @@ class MainActivity : Activity() {
         }
         topBar.addView(titleView)
 
+        val brightBtn = Button(this).apply {
+            text = "☀️"
+            textSize = 12f
+            setOnClickListener {
+                val levels = floatArrayOf(1.0f, 0.7f, 0.4f, 0.15f)
+                val next = levels.firstOrNull { it < currentBrightness - 0.05f } ?: levels[0]
+                applyWindowBrightness(next)
+            }
+        }
+        topBar.addView(brightBtn)
+
+        val homeBtn = Button(this).apply {
+            text = "📶"
+            textSize = 12f
+            setOnClickListener { goToWifiHome() }
+        }
+        topBar.addView(homeBtn)
+
         for (i in 0 until pages.length()) {
             val p = pages.getJSONObject(i)
             val pBtn = Button(this).apply {
@@ -429,6 +580,17 @@ class MainActivity : Activity() {
         }
         root.addView(scroll)
         setContentView(root)
+    }
+
+    private fun goToWifiHome() {
+        try {
+            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            startActivity(homeIntent)
+        } catch (_: Throwable) {
+        }
     }
 
     private fun isReachable(baseUrl: String): Boolean {
@@ -578,6 +740,21 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun vibrate(ms: Long) {
             triggerVibrate(ms)
+        }
+
+        @JavascriptInterface
+        fun setBrightness(level: Float) {
+            mainHandler.post { applyWindowBrightness(level) }
+        }
+
+        @JavascriptInterface
+        fun getBrightness(): Float {
+            return currentBrightness
+        }
+
+        @JavascriptInterface
+        fun goHome() {
+            mainHandler.post { goToWifiHome() }
         }
 
         @JavascriptInterface
