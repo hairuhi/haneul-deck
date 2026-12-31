@@ -300,10 +300,6 @@ class HaneulDeckGUI:
         self.root.grid_columnconfigure(0, weight=1)
         self.root.grid_rowconfigure(2, weight=1)
 
-        # Decorative sky banner behind header for Haneul mode
-        self.sky_banner_label = ctk.CTkLabel(self.root, text="", height=108)
-        self.sky_banner_label.place(x=0, y=0, relwidth=1.0)
-
         # ── Header Bar ──
         self.header_frame = ctk.CTkFrame(self.root, corner_radius=20, border_width=1)
         self.header_frame.grid(row=0, column=0, sticky="ew", padx=18, pady=(14, 8))
@@ -589,13 +585,8 @@ class HaneulDeckGUI:
         ctk.set_appearance_mode(pal["mode"])
         self.root.configure(fg_color=pal["bg"])
 
-        img = _render_sky_banner(sky_mode)
-        self._sky_bg_image = ctk.CTkImage(light_image=img, dark_image=img, size=(1600, 120))
-        self.sky_banner_label.configure(image=self._sky_bg_image)
-        self.sky_banner_label.lower()
-
         for frame in (self.header_frame, self.page_bar_frame, self.grid_card, self.inspector_card):
-            frame.configure(fg_color=pal["card"], border_color=pal["card_border"])
+            frame.configure(fg_color=pal["card"], bg_color=pal["bg"], border_color=pal["card_border"])
 
         self.title_label.configure(text_color=pal["ink"])
         self.grid_label.configure(text_color=pal["ink_dim"])

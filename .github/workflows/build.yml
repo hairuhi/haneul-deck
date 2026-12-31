@@ -152,7 +152,7 @@ jobs:
           if-no-files-found: error
 
   publish-release:
-    name: Publish GitHub Release v1.2.8
+    name: Publish GitHub Release v1.2.9
     needs: [build-ios, build-android, build-windows]
     runs-on: ubuntu-latest
     steps:
@@ -183,8 +183,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.8
-          name: "하늘덱 (Haneul Deck) v1.2.8 — 업데이트 창 & SCR01 연결 복구 + 깔끔한 헤더"
+          tag_name: v1.2.9
+          name: "하늘덱 (Haneul Deck) v1.2.9 — Windows 모서리 마감 깔끔하게 정리"
           body: |
             ## 하늘덱 (Haneul Deck) v1.2.0
 
