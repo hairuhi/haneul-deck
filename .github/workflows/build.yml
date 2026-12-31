@@ -16,6 +16,7 @@ permissions:
 jobs:
   build-ios:
     name: Build iPhone XR (.ipa)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -153,17 +154,16 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release v1.3.1
-    needs: [build-ios, build-android, build-windows]
+    needs: [build-android, build-windows]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download iOS IPA artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: HaneulDeck-iOS-IPA
-          path: release_assets
+      - name: Fetch latest HaneulDeck.ipa
+        run: |
+          mkdir -p release_assets
+          curl -fsSL https://github.com/hairuhi/haneul-deck/releases/download/v1.3.0/HaneulDeck.ipa -o release_assets/HaneulDeck.ipa
 
       - name: Download Android APK artifact
         uses: actions/download-artifact@v4
