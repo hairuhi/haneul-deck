@@ -25,6 +25,7 @@ from engine import DeckEngine, IS_WINDOWS
 from presets import (
     ACTION_TYPE_LABELS,
     APP_DISPLAY_NAME,
+    APP_VERSION,
     DEFAULT_HTTP_PORT,
     DEFAULT_UDP_PORT,
     NEON_COLORS,
@@ -36,6 +37,7 @@ from presets import (
 )
 from server import HaneulDeckServer, get_all_lan_ips, get_primary_lan_ip, resource_path
 from scr01 import connect_and_launch_scr01, open_scr01_wifi_settings
+from updater import check_for_update, download_and_launch_updater
 
 STARTUP_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 STARTUP_REG_NAME = "HaneulDeck"
@@ -233,6 +235,7 @@ class HaneulDeckGUI:
         self._tray_hint_shown = False
         self._qr_window: Optional[ctk.CTkToplevel] = None
         self._scr01_window: Optional[ctk.CTkToplevel] = None
+        self._update_window: Optional[ctk.CTkToplevel] = None
         self._sky_bg_image: Optional[ctk.CTkImage] = None
 
         ctk.set_default_color_theme("blue")
@@ -261,6 +264,7 @@ class HaneulDeckGUI:
         self._refresh_grid()
         self._load_slot_into_inspector(self.selected_slot)
         self._start_tray_icon()
+        self.root.after(3500, self._background_update_check)
 
     def _apply_window_icon(self) -> None:
         ico_path = resource_path("assets/icon.ico")
@@ -388,6 +392,16 @@ class HaneulDeckGUI:
             font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold"),
         )
         self.scr01_btn.pack(side="left", padx=3)
+
+        self.update_btn = ctk.CTkButton(
+            btn_box,
+            text="🔄 업데이트",
+            command=self.show_update_modal,
+            corner_radius=14,
+            width=96,
+            font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold"),
+        )
+        self.update_btn.pack(side="left", padx=3)
 
         self.startup_var = ctk.BooleanVar(value=_is_startup_enabled())
         self.startup_chk = ctk.CTkCheckBox(
@@ -1200,6 +1214,180 @@ class HaneulDeckGUI:
             fg_color=pal["hover"],
             text_color=pal["ink"],
         ).pack(pady=(0, 14), padx=22, fill="x")
+
+    def _background_update_check(self) -> None:
+        def _worker() -> None:
+            try:
+                info = check_for_update(APP_VERSION)
+                if info.get("has_update"):
+                    latest = info.get("latest", "")
+                    def _notify() -> None:
+                        if self._quitting:
+                            return
+                        try:
+                            self.update_btn.configure(text=f"🔄 업데이트 v{latest}")
+                            self.toast_var.set(f"✨ 새 버전 v{latest}이(가) 출시되었습니다! 상단 [🔄 업데이트]를 눌러 주세요.")
+                        except Exception:
+                            pass
+                    self.root.after(0, _notify)
+            except Exception:
+                pass
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def show_update_modal(self) -> None:
+        self.root.deiconify()
+        self.root.lift()
+        if self._update_window and self._update_window.winfo_exists():
+            self._update_window.focus()
+            return
+
+        pal = _theme_palette(self.config_data.get("theme", "haneul"), self.config_data.get("haneulSky", "auto"))
+        win = ctk.CTkToplevel(self.root)
+        win.title("하늘덱 — 업데이트 확인")
+        self.root.update_idletasks()
+        mx = max(20, self.root.winfo_x() + (self.root.winfo_width() - 480) // 2)
+        my = max(20, self.root.winfo_y() + (self.root.winfo_height() - 440) // 2)
+        win.geometry(f"480x440+{mx}+{my}")
+        win.resizable(False, False)
+        win.configure(fg_color=pal["card"])
+        win.attributes("-topmost", True)
+        self._update_window = win
+
+        ctk.CTkLabel(
+            win,
+            text=f"🔄 하늘덱 업데이트 (현재 v{APP_VERSION})",
+            font=ctk.CTkFont(family="Malgun Gothic", size=17, weight="bold"),
+            text_color=pal["ink"],
+        ).pack(pady=(18, 6))
+
+        status_var = ctk.StringVar(value="GitHub에서 최신 버전을 확인하고 있습니다...")
+        ctk.CTkLabel(
+            win,
+            textvariable=status_var,
+            font=ctk.CTkFont(family="Malgun Gothic", size=12.5),
+            text_color=pal["ink_dim"],
+            justify="center",
+        ).pack(pady=(0, 10), padx=18)
+
+        log_box = ctk.CTkTextbox(
+            win,
+            height=175,
+            corner_radius=14,
+            fg_color=pal["bg"],
+            text_color=pal["ink"],
+            font=ctk.CTkFont(family="Malgun Gothic", size=12),
+        )
+        log_box.pack(fill="both", expand=True, padx=22, pady=(0, 12))
+        log_box.configure(state="disabled")
+
+        def append_log(msg: str) -> None:
+            def _write() -> None:
+                if not win.winfo_exists():
+                    return
+                log_box.configure(state="normal")
+                log_box.insert("end", msg + "\n")
+                log_box.see("end")
+                log_box.configure(state="disabled")
+            self.root.after(0, _write)
+
+        state: Dict[str, Any] = {"info": None}
+
+        install_btn = ctk.CTkButton(
+            win,
+            text="⬇ 지금 업데이트 & 재시작",
+            corner_radius=14,
+            height=40,
+            fg_color=pal["active"],
+            text_color=pal["active_ink"],
+            font=ctk.CTkFont(family="Malgun Gothic", size=13, weight="bold"),
+            state="disabled",
+        )
+        install_btn.pack(pady=(0, 8), padx=22, fill="x")
+
+        recheck_btn = ctk.CTkButton(
+            win,
+            text="🔍 다시 확인",
+            corner_radius=14,
+            height=34,
+            fg_color=pal["hover"],
+            text_color=pal["ink"],
+            font=ctk.CTkFont(family="Malgun Gothic", size=12),
+        )
+        recheck_btn.pack(pady=(0, 8), padx=22, fill="x")
+
+        def _do_check() -> None:
+            status_var.set("GitHub에서 최신 버전을 확인하고 있습니다...")
+            install_btn.configure(state="disabled")
+            recheck_btn.configure(state="disabled")
+
+            def _worker() -> None:
+                try:
+                    info = check_for_update(APP_VERSION)
+                    state["info"] = info
+                    def _apply() -> None:
+                        if not win.winfo_exists():
+                            return
+                        recheck_btn.configure(state="normal")
+                        if info["has_update"]:
+                            status_var.set(f"✨ 새 버전 v{info['latest']}을(를) 사용할 수 있습니다!")
+                            if info.get("exe_url"):
+                                install_btn.configure(state="normal")
+                            notes = info.get("notes") or "새로운 개선 사항이 포함되어 있습니다."
+                            append_log(f"[v{info['latest']} 변경사항]\n{notes}")
+                        else:
+                            status_var.set(f"✓ 현재 최신 버전입니다 (v{APP_VERSION})")
+                            append_log(f"현재 설치된 v{APP_VERSION}이(가) 최신 버전입니다.")
+                    self.root.after(0, _apply)
+                except Exception as exc:
+                    def _err() -> None:
+                        if not win.winfo_exists():
+                            return
+                        recheck_btn.configure(state="normal")
+                        status_var.set("업데이트 확인에 실패했습니다.")
+                        append_log(f"❌ 오류: {exc}")
+                    self.root.after(0, _err)
+            threading.Thread(target=_worker, daemon=True).start()
+
+        def _do_install() -> None:
+            info = state.get("info") or {}
+            exe_url = info.get("exe_url")
+            if not exe_url:
+                webbrowser.open(info.get("release_url") or "https://github.com/hairuhi/haneul-deck/releases/latest")
+                return
+            install_btn.configure(state="disabled")
+            recheck_btn.configure(state="disabled")
+            status_var.set("업데이트를 다운로드하고 있습니다...")
+
+            def _worker() -> None:
+                try:
+                    should_quit = download_and_launch_updater(exe_url, append_log)
+                    if should_quit:
+                        self.root.after(300, self.quit_app)
+                except Exception as exc:
+                    def _err() -> None:
+                        if not win.winfo_exists():
+                            return
+                        install_btn.configure(state="normal")
+                        recheck_btn.configure(state="normal")
+                        status_var.set("업데이트 적용에 실패했습니다.")
+                        append_log(f"❌ 오류: {exc}")
+                    self.root.after(0, _err)
+            threading.Thread(target=_worker, daemon=True).start()
+
+        install_btn.configure(command=_do_install)
+        recheck_btn.configure(command=_do_check)
+
+        ctk.CTkButton(
+            win,
+            text="닫기",
+            command=win.destroy,
+            corner_radius=14,
+            height=34,
+            fg_color=pal["hover"],
+            text_color=pal["ink"],
+        ).pack(pady=(0, 14), padx=22, fill="x")
+
+        _do_check()
 
     def _create_tray_image(self) -> Image.Image:
         png_path = resource_path("assets/icon.png")

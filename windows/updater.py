@@ -1,0 +1,120 @@
+"""Self-update checker and Windows .exe in-place updater via GitHub Releases."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import urllib.request
+from pathlib import Path
+from typing import Any, Callable, Dict, Optional, Tuple
+
+from presets import APP_VERSION
+
+GITHUB_LATEST_API = "https://api.github.com/repos/hairuhi/haneul-deck/releases/latest"
+GITHUB_RELEASES_URL = "https://github.com/hairuhi/haneul-deck/releases/latest"
+
+
+def _parse_version(ver: str) -> Tuple[int, ...]:
+    cleaned = ver.strip().lstrip("vV")
+    parts = []
+    for p in cleaned.split("."):
+        digits = "".join(ch for ch in p if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    return tuple(parts)
+
+
+def is_newer_version(latest: str, current: str = APP_VERSION) -> bool:
+    return _parse_version(latest) > _parse_version(current)
+
+
+def check_for_update(current_version: str = APP_VERSION) -> Dict[str, Any]:
+    req = urllib.request.Request(
+        GITHUB_LATEST_API,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"HaneulDeck/{current_version}",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+
+    tag = str(data.get("tag_name") or "").strip()
+    latest_ver = tag.lstrip("vV") or current_version
+    release_url = str(data.get("html_url") or GITHUB_RELEASES_URL)
+    notes = str(data.get("body") or "").strip()
+
+    exe_url: Optional[str] = None
+    for asset in data.get("assets") or []:
+        if str(asset.get("name", "")).lower() == "haneuldeck.exe":
+            exe_url = str(asset.get("browser_download_url") or "")
+            break
+
+    return {
+        "has_update": is_newer_version(latest_ver, current_version),
+        "current": current_version,
+        "latest": latest_ver,
+        "tag": tag or f"v{latest_ver}",
+        "exe_url": exe_url,
+        "release_url": release_url,
+        "notes": notes,
+    }
+
+
+def download_and_launch_updater(
+    exe_url: str,
+    log: Callable[[str], None],
+) -> bool:
+    """Download new HaneulDeck.exe and schedule a detached .bat to swap and restart.
+
+    Returns True if the caller should immediately quit_app() so the swap can proceed.
+    """
+    if not exe_url:
+        raise RuntimeError("릴리스에서 HaneulDeck.exe 다운로드 주소를 찾지 못했습니다.")
+
+    tmp_dir = Path(tempfile.gettempdir())
+    staged_exe = tmp_dir / "HaneulDeck_update.exe"
+    log("⬇ 최신 HaneulDeck.exe 다운로드 중...")
+    req = urllib.request.Request(exe_url, headers={"User-Agent": f"HaneulDeck/{APP_VERSION}"})
+    with urllib.request.urlopen(req, timeout=60) as resp, open(staged_exe, "wb") as out:
+        while True:
+            chunk = resp.read(65536)
+            if not chunk:
+                break
+            out.write(chunk)
+
+    if not staged_exe.exists() or staged_exe.stat().st_size < 1_000_000:
+        raise RuntimeError("다운로드된 파일이 올바르지 않습니다.")
+    log(f"✓ 다운로드 완료 ({staged_exe.stat().st_size // (1024 * 1024)} MB)")
+
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        log(f"ℹ 개발 모드입니다. 파일 저장 위치: {staged_exe}")
+        return False
+
+    current_exe = Path(sys.executable).resolve()
+    bat_path = tmp_dir / "haneuldeck_apply_update.bat"
+    bat_content = (
+        "@echo off\r\n"
+        "setlocal\r\n"
+        "ping 127.0.0.1 -n 3 > nul\r\n"
+        ":retry\r\n"
+        f'move /y "{staged_exe}" "{current_exe}" > nul 2>&1\r\n'
+        "if errorlevel 1 (\r\n"
+        "  ping 127.0.0.1 -n 2 > nul\r\n"
+        "  goto retry\r\n"
+        ")\r\n"
+        f'start "" "{current_exe}"\r\n'
+        'del "%~f0"\r\n'
+    )
+    bat_path.write_text(bat_content, encoding="utf-8")
+
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+    subprocess.Popen(
+        ["cmd", "/c", str(bat_path)],
+        creationflags=flags,
+        close_fds=True,
+    )
+    log("🔄 앱을 재시작하여 업데이트를 적용합니다...")
+    return True

@@ -137,6 +137,7 @@ jobs:
             --hidden-import pycaw `
             --hidden-import web_client `
             --hidden-import scr01 `
+            --hidden-import updater `
             windows/main.py
           if (-not (Test-Path "dist/HaneulDeck.exe")) {
             throw "dist/HaneulDeck.exe was not generated"
@@ -151,7 +152,7 @@ jobs:
           if-no-files-found: error
 
   publish-release:
-    name: Publish GitHub Release v1.2.2
+    name: Publish GitHub Release v1.2.3
     needs: [build-ios, build-android, build-windows]
     runs-on: ubuntu-latest
     steps:
@@ -182,8 +183,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.2
-          name: "하늘덱 (Haneul Deck) v1.2.2 — SCR01 밝기 조절 & 복귀 버튼"
+          tag_name: v1.2.3
+          name: "하늘덱 (Haneul Deck) v1.2.3 — 자동 업데이트 & SCR01 밝기·복귀 버튼"
           body: |
             ## 하늘덱 (Haneul Deck) v1.2.0
 
