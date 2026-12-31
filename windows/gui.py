@@ -1061,6 +1061,146 @@ class HaneulDeckGUI:
             text_color=pal["ink"],
         ).pack(pady=(0, 14), padx=32, fill="x")
 
+    def show_scr01_modal(self) -> None:
+        self.root.deiconify()
+        self.root.lift()
+        if self._scr01_window and self._scr01_window.winfo_exists():
+            self._scr01_window.focus()
+            return
+
+        pal = _theme_palette(self.config_data.get("theme", "haneul"), self.config_data.get("haneulSky", "auto"))
+        win = ctk.CTkToplevel(self.root)
+        win.title("하늘덱 — Galaxy SCR01 USB 연결")
+        self.root.update_idletasks()
+        mx = max(20, self.root.winfo_x() + (self.root.winfo_width() - 500) // 2)
+        my = max(20, self.root.winfo_y() + (self.root.winfo_height() - 520) // 2)
+        win.geometry(f"500x520+{mx}+{my}")
+        win.resizable(False, False)
+        win.configure(fg_color=pal["card"])
+        win.attributes("-topmost", True)
+        self._scr01_window = win
+
+        ctk.CTkLabel(
+            win,
+            text="📲 Galaxy SCR01 1클릭 USB 연결",
+            font=ctk.CTkFont(family="Malgun Gothic", size=17, weight="bold"),
+            text_color=pal["ink"],
+        ).pack(pady=(18, 6))
+
+        ctk.CTkLabel(
+            win,
+            text=(
+                "USB-C 케이블로 SCR01을 PC에 연결한 뒤 아래 버튼을 누르세요.\n"
+                "ADB와 HaneulDeck.apk를 자동으로 준비해 SCR01 화면에 바로 띄웁니다.\n"
+                "(SCR01 화면에 'USB 디버깅 허용' 팝업이 뜨면 허용을 눌러 주세요)"
+            ),
+            font=ctk.CTkFont(family="Malgun Gothic", size=12),
+            text_color=pal["ink_dim"],
+            justify="center",
+        ).pack(pady=(0, 10), padx=18)
+
+        log_box = ctk.CTkTextbox(
+            win,
+            height=190,
+            corner_radius=14,
+            fg_color=pal["bg"],
+            text_color=pal["ink"],
+            font=ctk.CTkFont(family="Consolas", size=12),
+        )
+        log_box.pack(fill="both", expand=True, padx=22, pady=(0, 10))
+        log_box.insert("end", "준비됨: SCR01이 USB로 연결되어 있는지 확인하세요.\n")
+        log_box.configure(state="disabled")
+
+        def append_log(msg: str) -> None:
+            def _write() -> None:
+                if not win.winfo_exists():
+                    return
+                log_box.configure(state="normal")
+                log_box.insert("end", msg + "\n")
+                log_box.see("end")
+                log_box.configure(state="disabled")
+            self.root.after(0, _write)
+
+        reinstall_var = ctk.BooleanVar(value=False)
+        ctk.CTkCheckBox(
+            win,
+            text="APK 강제 재설치 / 최신 버전 다시 받기",
+            variable=reinstall_var,
+            font=ctk.CTkFont(family="Malgun Gothic", size=12),
+            text_color=pal["ink"],
+        ).pack(pady=(0, 10))
+
+        action_btn = ctk.CTkButton(
+            win,
+            text="🚀 지금 연결 & 하늘덱 실행",
+            corner_radius=14,
+            height=40,
+            fg_color=pal["active"],
+            text_color=pal["active_ink"],
+            font=ctk.CTkFont(family="Malgun Gothic", size=13, weight="bold"),
+        )
+        action_btn.pack(pady=(0, 8), padx=22, fill="x")
+
+        wifi_btn = ctk.CTkButton(
+            win,
+            text="📶 SCR01 Wi-Fi 설정 열기 (무선 연결용)",
+            corner_radius=14,
+            height=36,
+            fg_color=pal["hover"],
+            text_color=pal["ink"],
+            font=ctk.CTkFont(family="Malgun Gothic", size=12),
+        )
+        wifi_btn.pack(pady=(0, 8), padx=22, fill="x")
+
+        def _set_busy(busy: bool) -> None:
+            def _upd() -> None:
+                if not win.winfo_exists():
+                    return
+                state = "disabled" if busy else "normal"
+                action_btn.configure(state=state)
+                wifi_btn.configure(state=state)
+            self.root.after(0, _upd)
+
+        def _run_connect() -> None:
+            _set_busy(True)
+            append_log("──────────────────────────")
+            def _worker() -> None:
+                try:
+                    connect_and_launch_scr01(
+                        port=self.server.bound_port,
+                        log=append_log,
+                        force_reinstall=bool(reinstall_var.get()),
+                    )
+                except Exception as exc:
+                    append_log(f"❌ 오류: {exc}")
+                finally:
+                    _set_busy(False)
+            threading.Thread(target=_worker, daemon=True).start()
+
+        def _run_wifi() -> None:
+            _set_busy(True)
+            def _worker() -> None:
+                try:
+                    open_scr01_wifi_settings(log=append_log)
+                except Exception as exc:
+                    append_log(f"❌ 오류: {exc}")
+                finally:
+                    _set_busy(False)
+            threading.Thread(target=_worker, daemon=True).start()
+
+        action_btn.configure(command=_run_connect)
+        wifi_btn.configure(command=_run_wifi)
+
+        ctk.CTkButton(
+            win,
+            text="닫기",
+            command=win.destroy,
+            corner_radius=14,
+            height=34,
+            fg_color=pal["hover"],
+            text_color=pal["ink"],
+        ).pack(pady=(0, 14), padx=22, fill="x")
+
     def _create_tray_image(self) -> Image.Image:
         png_path = resource_path("assets/icon.png")
         if png_path.exists():
