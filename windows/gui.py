@@ -329,28 +329,8 @@ class HaneulDeckGUI:
         )
         self.status_badge.pack(side="left")
 
-        # Theme controls (center) — Haneul sky time-of-day selector
-        theme_box = ctk.CTkFrame(self.header_frame, fg_color="transparent")
-        theme_box.grid(row=0, column=1, padx=8, pady=10)
-
-        self.sky_title_label = ctk.CTkLabel(
-            theme_box,
-            text="☁ 하늘",
-            font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold"),
-        )
-        self.sky_title_label.pack(side="left", padx=(0, 6))
-
-        self.sky_var = ctk.StringVar(value=SKY_LABELS.get(self.config_data.get("haneulSky", "auto"), "지금 시각에 맞춰"))
-        self.sky_menu = ctk.CTkOptionMenu(
-            theme_box,
-            values=[SKY_LABELS[k] for k in VALID_SKY_MODES],
-            variable=self.sky_var,
-            command=self._on_sky_changed,
-            width=142,
-            corner_radius=12,
-            font=ctk.CTkFont(family="Malgun Gothic", size=12),
-        )
-        self.sky_menu.pack(side="left")
+        # Spacer (center)
+        ctk.CTkFrame(self.header_frame, fg_color="transparent", height=1).grid(row=0, column=1, sticky="ew")
 
         # Action buttons (right)
         btn_box = ctk.CTkFrame(self.header_frame, fg_color="transparent")
@@ -361,7 +341,7 @@ class HaneulDeckGUI:
             text="📱 iPhone / 웹 QR",
             command=self.show_qr_modal,
             corner_radius=14,
-            width=124,
+            width=120,
             font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold"),
         )
         self.qr_btn.pack(side="left", padx=3)
@@ -371,7 +351,7 @@ class HaneulDeckGUI:
             text="📲 Android / SCR01",
             command=self.show_scr01_modal,
             corner_radius=14,
-            width=130,
+            width=128,
             font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold"),
         )
         self.scr01_btn.pack(side="left", padx=3)
@@ -402,7 +382,7 @@ class HaneulDeckGUI:
             text="종료",
             command=self.quit_app,
             corner_radius=14,
-            width=60,
+            width=58,
             font=ctk.CTkFont(family="Malgun Gothic", size=12),
         )
         self.quit_btn.pack(side="left", padx=(2, 0))
@@ -602,29 +582,22 @@ class HaneulDeckGUI:
     def _apply_theme_visuals(self) -> None:
         theme = self.config_data.get("theme", "haneul")
         sky_mode = self.config_data.get("haneulSky", "auto")
+        theme = "haneul"
+        sky_mode = "auto"
         pal = _theme_palette(theme, sky_mode)
 
         ctk.set_appearance_mode(pal["mode"])
         self.root.configure(fg_color=pal["bg"])
 
-        if theme == "haneul":
-            img = _render_sky_banner(sky_mode)
-            self._sky_bg_image = ctk.CTkImage(light_image=img, dark_image=img, size=(1600, 120))
-            self.sky_banner_label.configure(image=self._sky_bg_image)
-            self.sky_banner_label.lower()
-            self.sky_menu.configure(state="normal")
-        else:
-            self.sky_banner_label.configure(image=None)
-            self.sky_banner_label.configure(fg_color=pal["bg"])
-            self.sky_menu.configure(state="disabled")
-
-        self.sky_var.set(SKY_LABELS.get(sky_mode, "지금 시각에 맞춰"))
+        img = _render_sky_banner(sky_mode)
+        self._sky_bg_image = ctk.CTkImage(light_image=img, dark_image=img, size=(1600, 120))
+        self.sky_banner_label.configure(image=self._sky_bg_image)
+        self.sky_banner_label.lower()
 
         for frame in (self.header_frame, self.page_bar_frame, self.grid_card, self.inspector_card):
             frame.configure(fg_color=pal["card"], border_color=pal["card_border"])
 
         self.title_label.configure(text_color=pal["ink"])
-        self.sky_title_label.configure(text_color=pal["ink"])
         self.grid_label.configure(text_color=pal["ink_dim"])
         self.grid_header_label.configure(text_color=pal["ink"])
         self.insp_title.configure(text_color=pal["ink"])
@@ -645,7 +618,7 @@ class HaneulDeckGUI:
         for entry in (self.entry_label, self.entry_subtitle, self.entry_payload):
             entry.configure(fg_color=pal["field"], text_color=pal["ink"], border_color=pal["card_border"])
 
-        for menu in (self.sky_menu, self.grid_menu, self.symbol_menu, self.action_type_menu, self.quick_menu):
+        for menu in (self.grid_menu, self.symbol_menu, self.action_type_menu, self.quick_menu):
             menu.configure(
                 fg_color=pal["field"],
                 button_color=pal["hover"],
@@ -1250,7 +1223,7 @@ class HaneulDeckGUI:
         status_lbl = ctk.CTkLabel(
             win,
             textvariable=status_var,
-            font=ctk.CTkFont(family="Malgun Gothic", size=13.5, weight="bold"),
+            font=ctk.CTkFont(family="Malgun Gothic", size=14, weight="bold"),
             text_color=pal["ink"],
             justify="center",
         )

@@ -726,10 +726,15 @@ body.theme-neon .neon-choice {
 }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-@media (max-width: 700px) {
+@media (max-width: 780px) {
+  #hud { gap: 6px; padding: 6px 10px; }
   .gauge { display: none; }
-  .vol-track { width: 72px; }
+  .vol-track { width: 64px; }
   .clock-pill { display: none; }
+}
+@media (max-width: 560px) {
+  .vol-pct { display: none; }
+  .vol-track { width: 48px; }
 }
 </style>
 </head>
@@ -788,7 +793,6 @@ body.theme-neon .neon-choice {
     <button class="icon-btn" id="bright-btn" type="button" aria-label="화면 밝기" style="display:none" title="화면 밝기 조절">☀️</button>
     <button class="icon-btn" id="home-btn" type="button" aria-label="Wi-Fi 화면" style="display:none" title="Wi-Fi 화면으로">📶</button>
     <button class="icon-btn" id="sound-btn" type="button" aria-label="터치음 전환"></button>
-    <button class="theme-btn" id="theme-btn" type="button">☁ 하늘</button>
   </header>
 
   <main id="pager-viewport">
@@ -800,22 +804,6 @@ body.theme-neon .neon-choice {
       <div id="pill-indicator"></div>
     </div>
   </nav>
-</div>
-
-<div id="theme-modal">
-  <div class="modal-card">
-    <div class="modal-head">
-      <h2>테마 &amp; 하늘</h2>
-      <button class="icon-btn" id="theme-close" type="button">✕</button>
-    </div>
-    <button class="sky-strip" data-theme="haneul" data-sky="auto" type="button">지금 시각에 맞춰</button>
-    <div class="sky-grid">
-      <button class="sky-tile" data-theme="haneul" data-sky="dawn" style="background:linear-gradient(180deg,#5F7DB8,#93A3D0,#D9BFD0,#FBD5B4)" type="button">새벽</button>
-      <button class="sky-tile day" data-theme="haneul" data-sky="day" style="background:linear-gradient(180deg,#2F78C4,#5FA0DC,#A3CBEA,#E3EDF0)" type="button">낮</button>
-      <button class="sky-tile" data-theme="haneul" data-sky="dusk" style="background:linear-gradient(180deg,#3F5590,#6A719F,#B48F98,#F0AE78)" type="button">노을</button>
-      <button class="sky-tile" data-theme="haneul" data-sky="night" style="background:linear-gradient(180deg,#070C22,#111A40,#28305F,#565488)" type="button">밤</button>
-    </div>
-  </div>
 </div>
 
 <div id="toast"></div>
@@ -866,12 +854,10 @@ body.theme-neon .neon-choice {
   const volPct = document.getElementById("vol-pct");
   const clockPill = document.getElementById("clock-pill");
   const soundBtn = document.getElementById("sound-btn");
-  const themeBtn = document.getElementById("theme-btn");
   const pagerViewport = document.getElementById("pager-viewport");
   const pagerTrack = document.getElementById("pager-track");
   const pillbar = document.getElementById("pillbar");
   const pillIndicator = document.getElementById("pill-indicator");
-  const themeModal = document.getElementById("theme-modal");
   const toastEl = document.getElementById("toast");
   const hapticLbl = document.getElementById("hd-haptic-lbl");
   const installBanner = document.getElementById("install-banner");
@@ -1045,19 +1031,19 @@ body.theme-neon .neon-choice {
   }
 
   function applyThemeVars() {
-    const isNeon = state.theme === "neon";
-    body.classList.toggle("theme-neon", isNeon);
-    body.classList.toggle("theme-haneul", !isNeon);
-    themeBtn.textContent = isNeon ? "⚡ 네온" : "☁ 하늘";
+    state.theme = "haneul";
+    state.sky = "auto";
+    body.classList.remove("theme-neon");
+    body.classList.add("theme-haneul");
 
     const page = state.pages[state.pageIndex];
-    const accent = page ? page.accentColor : "#00F5D4";
+    const accent = page ? page.accentColor : "#4C9BEA";
     document.documentElement.style.setProperty("--page-accent", accent);
 
-    const tone = resolveSkyTone(state.sky);
-    const isNight = !isNeon && tone.night > 0.5;
+    const tone = resolveSkyTone("auto");
+    const isNight = tone.night > 0.5;
     const root = document.documentElement.style;
-    if (!isNeon && isNight) {
+    if (isNight) {
       root.setProperty("--ink", "#F3F5FC");
       root.setProperty("--ink-dim", "rgba(243,245,252,0.68)");
       root.setProperty("--glass", "rgba(47,57,102,0.65)");
@@ -1071,7 +1057,7 @@ body.theme-neon .neon-choice {
       root.setProperty("--coral", "#E4574F");
       cpuArc.setAttribute("stroke", "#4C9BEA");
       ramArc.setAttribute("stroke", "#9B5DE5");
-    } else if (!isNeon) {
+    } else {
       root.setProperty("--ink", "#111A33");
       root.setProperty("--ink-dim", "rgba(17,26,51,0.70)");
       root.setProperty("--glass", "rgba(255,255,255,0.65)");
@@ -1085,19 +1071,10 @@ body.theme-neon .neon-choice {
       root.setProperty("--coral", "#D9423F");
       cpuArc.setAttribute("stroke", "#4C9BEA");
       ramArc.setAttribute("stroke", "#9B5DE5");
-    } else {
-      cpuArc.setAttribute("stroke", "#00F5D4");
-      ramArc.setAttribute("stroke", "#F15BB5");
     }
 
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute("content", isNeon ? "#070913" : rgbStr(tone.top, 1));
-
-    document.querySelectorAll("[data-theme][data-sky]").forEach((el) => {
-      el.classList.toggle("selected", state.theme === "haneul" && state.sky === el.dataset.sky);
-    });
-    const nc = document.getElementById("neon-choice");
-    nc.style.borderWidth = isNeon ? "2.5px" : "1.5px";
+    if (metaTheme) metaTheme.setAttribute("content", rgbStr(tone.top, 1));
     positionPillIndicator();
   }
 
@@ -1365,22 +1342,6 @@ body.theme-neon .neon-choice {
       switchPage(state.pageIndex + (dx < 0 ? 1 : -1));
     }
   }, { passive: true });
-
-  // Theme Modal
-  themeBtn.addEventListener("click", () => { unlockAudioAndWake(); triggerHaptic(); themeModal.classList.add("open"); });
-  document.getElementById("theme-close").addEventListener("click", () => themeModal.classList.remove("open"));
-  themeModal.addEventListener("click", (e) => { if (e.target === themeModal) themeModal.classList.remove("open"); });
-  document.querySelectorAll("[data-theme]").forEach((el) => {
-    el.addEventListener("click", () => {
-      triggerHaptic();
-      state.theme = el.dataset.theme;
-      if (el.dataset.sky) state.sky = el.dataset.sky;
-      localStorage.setItem("hd_theme", state.theme);
-      localStorage.setItem("hd_sky", state.sky);
-      applyThemeVars();
-      sendWs({ type: "set_theme", theme: state.theme, haneulSky: state.sky });
-    });
-  });
 
   // WebSocket auto-connect & auto-reconnect
   let ws = null;
