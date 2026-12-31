@@ -94,6 +94,7 @@ class HaneulDeckServer:
 
         self.server_name = socket.gethostname() or "Windows-PC"
         self.clients: Set[web.WebSocketResponse] = set()
+        self.client_kinds: Dict[web.WebSocketResponse, str] = {}
         self.bound_port: int = http_port
 
         self._loop: Optional[asyncio.AbstractEventLoop] = None
@@ -107,6 +108,16 @@ class HaneulDeckServer:
     @property
     def client_count(self) -> int:
         return len(self.clients)
+
+    def get_client_summary(self) -> Dict[str, int]:
+        counts = {"total": len(self.clients), "iphone": 0, "android": 0, "web": 0}
+        for ws in list(self.clients):
+            kind = self.client_kinds.get(ws, "web")
+            if kind in counts:
+                counts[kind] += 1
+            else:
+                counts["web"] += 1
+        return counts
 
     def info_payload(self) -> Dict[str, Any]:
         return {
@@ -174,7 +185,16 @@ class HaneulDeckServer:
     async def _handle_ws(self, request: web.Request) -> web.WebSocketResponse:
         ws = web.WebSocketResponse(heartbeat=25.0)
         await ws.prepare(request)
+        q_client = (request.query.get("client") or "").lower()
+        ua = (request.headers.get("User-Agent") or "").lower()
+        if q_client == "android" or "android" in ua:
+            kind = "android"
+        elif q_client == "iphone" or any(k in ua for k in ("iphone", "ipad", "ipod", "cfnetwork", "darwin")):
+            kind = "iphone"
+        else:
+            kind = "web"
         self.clients.add(ws)
+        self.client_kinds[ws] = kind
         self._notify_clients()
 
         try:
@@ -192,6 +212,7 @@ class HaneulDeckServer:
                     break
         finally:
             self.clients.discard(ws)
+            self.client_kinds.pop(ws, None)
             self._notify_clients()
 
         return ws

@@ -152,7 +152,7 @@ jobs:
           if-no-files-found: error
 
   publish-release:
-    name: Publish GitHub Release v1.2.3
+    name: Publish GitHub Release v1.2.4
     needs: [build-ios, build-android, build-windows]
     runs-on: ubuntu-latest
     steps:
@@ -183,8 +183,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.3
-          name: "하늘덱 (Haneul Deck) v1.2.3 — 자동 업데이트 & SCR01 밝기·복귀 버튼"
+          tag_name: v1.2.4
+          name: "하늘덱 (Haneul Deck) v1.2.4 — 기기별 연결 표시 & 지원 범위 정리"
           body: |
             ## 하늘덱 (Haneul Deck) v1.2.0
 

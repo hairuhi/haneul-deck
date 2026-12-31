@@ -1408,7 +1408,8 @@ body.theme-neon .neon-choice {
 
   function connectWs() {
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    const url = `${proto}//${location.host}/ws`;
+    const qs = isAndroidApp ? "?client=android" : "";
+    const url = `${proto}//${location.host}/ws${qs}`;
     setConnStatus("connecting", "연결 중...");
     try {
       ws = new WebSocket(url);

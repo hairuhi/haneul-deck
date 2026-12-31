@@ -375,20 +375,20 @@ class HaneulDeckGUI:
 
         self.qr_btn = ctk.CTkButton(
             btn_box,
-            text="📱 아이폰 QR",
+            text="📱 iPhone / 웹 QR",
             command=self.show_qr_modal,
             corner_radius=14,
-            width=108,
+            width=124,
             font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold"),
         )
         self.qr_btn.pack(side="left", padx=3)
 
         self.scr01_btn = ctk.CTkButton(
             btn_box,
-            text="📲 SCR01 연결",
+            text="📲 Android / SCR01",
             command=self.show_scr01_modal,
             corner_radius=14,
-            width=110,
+            width=130,
             font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold"),
         )
         self.scr01_btn.pack(side="left", padx=3)
@@ -701,8 +701,22 @@ class HaneulDeckGUI:
         sky_mode = self.config_data.get("haneulSky", "auto")
         pal = _theme_palette(theme, sky_mode)
         ip = get_primary_lan_ip()
-        dot = "🟢" if self.client_count > 0 else "🔵"
-        txt = f"{dot} {ip}:{self.server.bound_port}  •  연결된 iPhone {self.client_count}대"
+        summary = self.server.get_client_summary()
+        total = summary["total"]
+        if total == 0:
+            dot = "🔵"
+            conn_str = "연결 대기 중"
+        else:
+            dot = "🟢"
+            parts = []
+            if summary["iphone"]:
+                parts.append(f"iPhone {summary['iphone']}대")
+            if summary["android"]:
+                parts.append(f"Android {summary['android']}대")
+            if summary["web"]:
+                parts.append(f"웹 {summary['web']}대")
+            conn_str = " · ".join(parts) + " 연결됨" if parts else f"기기 {total}대 연결됨"
+        txt = f"{dot} {ip}:{self.server.bound_port}  •  {conn_str}"
         self.status_badge.configure(text=txt, fg_color=pal["hover"], text_color=pal["ink"])
 
     def _refresh_page_tabs(self) -> None:
@@ -994,7 +1008,7 @@ class HaneulDeckGUI:
 
         pal = _theme_palette(self.config_data.get("theme", "haneul"), self.config_data.get("haneulSky", "auto"))
         win = ctk.CTkToplevel(self.root)
-        win.title("하늘덱 — 아이폰 XR 연결 QR")
+        win.title("하늘덱 — iPhone / 웹 연결 QR")
         self.root.update_idletasks()
         mx = max(20, self.root.winfo_x() + (self.root.winfo_width() - 450) // 2)
         my = max(20, self.root.winfo_y() + (self.root.winfo_height() - 625) // 2)
@@ -1010,7 +1024,7 @@ class HaneulDeckGUI:
 
         ctk.CTkLabel(
             win,
-            text="아이폰 기본 카메라로 스캔하세요",
+            text="카메라로 QR을 스캔하세요 (iOS 15+ · 웹)",
             font=ctk.CTkFont(family="Malgun Gothic", size=17, weight="bold"),
             text_color=pal["ink"],
         ).pack(pady=(20, 6))
@@ -1018,9 +1032,9 @@ class HaneulDeckGUI:
         ctk.CTkLabel(
             win,
             text=(
-                "Safari에서 [공유 ⬆️ → 홈 화면에 추가]를 누르면\n"
-                "7일 만료 없는 영구 전체화면 앱으로 설치됩니다!\n"
-                "(HaneulDeck.ipa 앱에서도 같은 QR로 바로 연결됩니다)"
+                "지원: 모든 iPhone / iPad (iOS 15+) 및 모바일·PC 웹 브라우저\n"
+                "Safari [공유 ⬆️ → 홈 화면에 추가]로 7일 만료 없이 영구 설치!\n"
+                "(HaneulDeck.ipa 네이티브 앱에서도 같은 QR로 연결됩니다)"
             ),
             font=ctk.CTkFont(family="Malgun Gothic", size=12),
             text_color=pal["ink_dim"],
@@ -1084,7 +1098,7 @@ class HaneulDeckGUI:
 
         pal = _theme_palette(self.config_data.get("theme", "haneul"), self.config_data.get("haneulSky", "auto"))
         win = ctk.CTkToplevel(self.root)
-        win.title("하늘덱 — Galaxy SCR01 USB 연결")
+        win.title("하늘덱 — Android / Galaxy SCR01 USB 연결")
         self.root.update_idletasks()
         mx = max(20, self.root.winfo_x() + (self.root.winfo_width() - 500) // 2)
         my = max(20, self.root.winfo_y() + (self.root.winfo_height() - 520) // 2)
@@ -1096,7 +1110,7 @@ class HaneulDeckGUI:
 
         ctk.CTkLabel(
             win,
-            text="📲 Galaxy SCR01 1클릭 USB 연결",
+            text="📲 Android / SCR01 1클릭 USB 연결",
             font=ctk.CTkFont(family="Malgun Gothic", size=17, weight="bold"),
             text_color=pal["ink"],
         ).pack(pady=(18, 6))
@@ -1104,9 +1118,9 @@ class HaneulDeckGUI:
         ctk.CTkLabel(
             win,
             text=(
-                "USB-C 케이블로 SCR01을 PC에 연결한 뒤 아래 버튼을 누르세요.\n"
-                "ADB와 HaneulDeck.apk를 자동으로 준비해 SCR01 화면에 바로 띄웁니다.\n"
-                "(SCR01 화면에 'USB 디버깅 허용' 팝업이 뜨면 허용을 눌러 주세요)"
+                "지원: Android 8.0+ 스마트폰·태블릿 및 Galaxy SCR01 (USB 디버깅 켠 기기)\n"
+                "USB-C 케이블로 연결한 뒤 아래 버튼을 누르면 APK 설치·실행이 자동 진행됩니다.\n"
+                "(기기 화면에 'USB 디버깅 허용' 팝업이 뜨면 허용을 눌러 주세요)"
             ),
             font=ctk.CTkFont(family="Malgun Gothic", size=12),
             text_color=pal["ink_dim"],
