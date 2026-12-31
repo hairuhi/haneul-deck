@@ -276,9 +276,13 @@ class DeckEngine:
         self._toggle_states: Dict[str, bool] = {}
         self._state_lock = threading.Lock()
         self.executed_actions: List[Tuple[str, str, str]] = []
+        self._last_net_io: Optional[Tuple[float, int, int]] = None
         if psutil is not None:
             try:
                 psutil.cpu_percent(interval=None)
+                nio = psutil.net_io_counters()
+                if nio is not None:
+                    self._last_net_io = (time.monotonic(), int(nio.bytes_recv), int(nio.bytes_sent))
             except Exception:
                 pass
 
@@ -290,23 +294,63 @@ class DeckEngine:
         with self._state_lock:
             self._toggle_states[button_id] = state
 
+    def media_control(self, cmd: str) -> Tuple[bool, str, bool]:
+        return self._exec_media(cmd, cmd)
+
     def sample_telemetry(self) -> Dict[str, Any]:
         cpu = 0.0
         ram = 0.0
+        ram_used_gb = 0.0
+        ram_total_gb = 0.0
+        net_down_mbps = 0.0
+        net_up_mbps = 0.0
+        uptime_str = ""
         if psutil is not None:
             try:
                 cpu = round(float(psutil.cpu_percent(interval=None)), 1)
-                ram = round(float(psutil.virtual_memory().percent), 1)
+                vm = psutil.virtual_memory()
+                ram = round(float(vm.percent), 1)
+                ram_used_gb = round(vm.used / (1024 ** 3), 1)
+                ram_total_gb = round(vm.total / (1024 ** 3), 1)
+            except Exception:
+                pass
+            try:
+                nio = psutil.net_io_counters()
+                now_m = time.monotonic()
+                if nio is not None:
+                    if self._last_net_io is not None:
+                        dt = max(0.2, now_m - self._last_net_io[0])
+                        d_recv = max(0, int(nio.bytes_recv) - self._last_net_io[1])
+                        d_sent = max(0, int(nio.bytes_sent) - self._last_net_io[2])
+                        net_down_mbps = round((d_recv * 8.0) / (dt * 1_000_000.0), 1)
+                        net_up_mbps = round((d_sent * 8.0) / (dt * 1_000_000.0), 1)
+                    self._last_net_io = (now_m, int(nio.bytes_recv), int(nio.bytes_sent))
+            except Exception:
+                pass
+            try:
+                up_sec = max(0, int(time.time() - psutil.boot_time()))
+                hrs, rem = divmod(up_sec, 3600)
+                mins = rem // 60
+                uptime_str = f"{hrs}시간 {mins}분" if hrs > 0 else f"{mins}분"
             except Exception:
                 pass
         volume, muted = self.audio.get_volume_state()
+        now_dt = datetime.datetime.now()
+        weekdays = ["월", "화", "수", "목", "금", "토", "일"]
+        date_str = f"{now_dt.month}월 {now_dt.day}일 ({weekdays[now_dt.weekday()]})"
         return {
             "type": "telemetry",
             "cpu": cpu,
             "ram": ram,
+            "ramUsedGb": ram_used_gb,
+            "ramTotalGb": ram_total_gb,
+            "netDownMbps": net_down_mbps,
+            "netUpMbps": net_up_mbps,
+            "uptime": uptime_str,
             "volume": volume,
             "muted": muted,
-            "timestamp": datetime.datetime.now().strftime("%H:%M:%S"),
+            "dateStr": date_str,
+            "timestamp": now_dt.strftime("%H:%M:%S"),
         }
 
     def execute_button(self, button: Dict[str, Any]) -> Tuple[bool, bool, str]:

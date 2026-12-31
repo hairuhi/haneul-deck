@@ -139,6 +139,7 @@ jobs:
             --hidden-import web_client `
             --hidden-import scr01 `
             --hidden-import updater `
+            --hidden-import weather `
             windows/main.py
           if (-not (Test-Path "dist/HaneulDeck.exe")) {
             throw "dist/HaneulDeck.exe was not generated"
@@ -153,7 +154,7 @@ jobs:
           if-no-files-found: error
 
   publish-release:
-    name: Publish GitHub Release v1.3.1
+    name: Publish GitHub Release v1.4.0
     needs: [build-android, build-windows]
     runs-on: ubuntu-latest
     steps:
@@ -183,8 +184,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.3.1
-          name: "하늘덱 (Haneul Deck) v1.3.1 — 자동 업데이트 재시작 오류 수정"
+          tag_name: v1.4.0
+          name: "하늘덱 (Haneul Deck) v1.4.0 — 🌤 하늘대시 (시계 · 날씨 · PC 모니터 · 미디어)"
           body: |
             ## 하늘덱 (Haneul Deck) v1.2.0
 

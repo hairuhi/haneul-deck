@@ -738,6 +738,117 @@ body.theme-neon .page-tab.selected { color: #070913; }
   box-shadow: 0 0 0 2px rgba(255,255,255,0.45);
 }
 
+/* Haneul Dash (Desk Clock · Weather · PC Monitor · Media) */
+#dash-view {
+  display: none;
+  flex: 1;
+  min-height: 0;
+  gap: 12px;
+  padding: 2px;
+  grid-template-columns: 1.15fr 1fr;
+}
+body.dash-mode #pager-viewport,
+body.dash-mode #pillbar-wrap { display: none; }
+body.dash-mode #dash-view { display: grid; }
+.dash-card {
+  border-radius: 24px;
+  border: 1px solid var(--line);
+  background: var(--glass);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  box-shadow: 0 8px 24px rgba(17, 26, 51, 0.12), inset 0 1px 0 rgba(255,255,255,0.45);
+  padding: 16px 20px;
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+}
+.dash-hero {
+  justify-content: space-between;
+  padding: 18px 22px;
+}
+.dash-date {
+  font-size: 13px; font-weight: 800; color: var(--ink-dim); letter-spacing: 0.02em;
+}
+.dash-clock-row {
+  display: flex; align-items: baseline; gap: 6px; margin: 4px 0;
+}
+.dash-time {
+  font-size: clamp(44px, 9.5vw, 72px);
+  font-weight: 900;
+  line-height: 1.0;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.dash-sec {
+  font-size: clamp(18px, 3vw, 24px);
+  font-weight: 800;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+.dash-weather {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px; border-radius: 16px;
+  background: var(--field);
+}
+.dash-w-icon { font-size: 28px; line-height: 1; }
+.dash-w-main { font-size: 16px; font-weight: 800; }
+.dash-w-sub { font-size: 11.5px; font-weight: 600; color: var(--ink-dim); margin-top: 2px; }
+.dash-col {
+  display: flex; flex-direction: column; gap: 10px; min-height: 0;
+}
+.dash-monitor { flex: 1.25; justify-content: space-between; gap: 8px; }
+.dash-sec-hdr {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 11.5px; font-weight: 800; color: var(--ink-dim);
+}
+.dash-bar-row { display: flex; flex-direction: column; gap: 4px; }
+.dash-bar-meta {
+  display: flex; justify-content: space-between; font-size: 12px; font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.dash-bar-track {
+  height: 8px; border-radius: 999px; background: var(--track); overflow: hidden;
+}
+.dash-bar-fill {
+  height: 100%; border-radius: 999px; width: 0%;
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dash-net-row {
+  display: flex; justify-content: space-between; gap: 8px;
+  font-size: 11.5px; font-weight: 700; color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+.dash-media {
+  flex: 0.85; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 12px 16px;
+}
+.dash-m-btn {
+  flex: 1; height: 48px; border-radius: 16px; border: 1px solid var(--line);
+  background: var(--field); color: var(--ink);
+  font-size: 19px; font-weight: 800; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: transform 0.14s, background 0.14s;
+}
+.dash-m-btn:active { transform: scale(0.90); background: var(--active); color: var(--active-ink); }
+.dash-m-btn.primary { background: var(--active); color: var(--active-ink); }
+.city-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 6px;
+}
+.city-chip {
+  height: 36px; border-radius: 12px; border: 1.5px solid var(--line);
+  background: var(--field); color: var(--ink);
+  font-size: 12px; font-weight: 800; cursor: pointer;
+}
+.city-chip.selected {
+  background: var(--active); color: var(--active-ink); border-color: var(--active);
+}
+#dash-toggle-btn.active {
+  background: var(--active); color: var(--active-ink);
+}
+
 /* Toast */
 #toast {
   position: fixed;
@@ -790,6 +901,7 @@ body.theme-neon .page-tab.selected { color: #070913; }
 
   <header id="hud">
     <button class="icon-btn" id="settings-btn" type="button" aria-label="설정" title="설정">⚙️</button>
+    <button class="icon-btn" id="dash-toggle-btn" type="button" aria-label="하늘대시 전환" title="하늘대시(시계·날씨·모니터) 전환">🌤</button>
     <div class="pill" id="conn-pill">
       <span class="status-dot connecting" id="status-dot"></span>
       <span id="status-text">연결 중...</span>
@@ -831,6 +943,49 @@ body.theme-neon .page-tab.selected { color: #070913; }
     <div id="pager-track"></div>
   </main>
 
+  <section id="dash-view" aria-label="하늘대시">
+    <div class="dash-card dash-hero">
+      <div class="dash-date" id="dash-date">--월 --일 (-)</div>
+      <div class="dash-clock-row">
+        <span class="dash-time" id="dash-time">--:--</span>
+        <span class="dash-sec" id="dash-sec">00</span>
+      </div>
+      <div class="dash-weather" id="dash-weather">
+        <span class="dash-w-icon" id="dash-w-icon">🌤</span>
+        <div>
+          <div class="dash-w-main" id="dash-w-main">날씨 불러오는 중...</div>
+          <div class="dash-w-sub" id="dash-w-sub">잠시만 기다려 주세요</div>
+        </div>
+      </div>
+    </div>
+    <div class="dash-col">
+      <div class="dash-card dash-monitor">
+        <div class="dash-sec-hdr">
+          <span id="dash-pc-name">💻 Windows 11 PC</span>
+          <span id="dash-uptime">가동 --</span>
+        </div>
+        <div class="dash-bar-row">
+          <div class="dash-bar-meta"><span>CPU</span><span id="dash-cpu-txt">0%</span></div>
+          <div class="dash-bar-track"><div class="dash-bar-fill" id="dash-cpu-bar" style="background:#4C9BEA"></div></div>
+        </div>
+        <div class="dash-bar-row">
+          <div class="dash-bar-meta"><span>RAM</span><span id="dash-ram-txt">0%</span></div>
+          <div class="dash-bar-track"><div class="dash-bar-fill" id="dash-ram-bar" style="background:#9B5DE5"></div></div>
+        </div>
+        <div class="dash-net-row">
+          <span id="dash-net-down">↓ 0.0 Mbps</span>
+          <span id="dash-net-up">↑ 0.0 Mbps</span>
+        </div>
+      </div>
+      <div class="dash-card dash-media">
+        <button class="dash-m-btn" id="dash-prev" type="button" aria-label="이전 곡">⏮</button>
+        <button class="dash-m-btn primary" id="dash-play" type="button" aria-label="재생/일시정지">⏯</button>
+        <button class="dash-m-btn" id="dash-next" type="button" aria-label="다음 곡">⏭</button>
+        <button class="dash-m-btn" id="dash-back-deck" type="button" aria-label="덱으로">🎛</button>
+      </div>
+    </div>
+  </section>
+
   <nav id="pillbar-wrap">
     <div id="pillbar">
       <div id="pill-indicator"></div>
@@ -858,6 +1013,15 @@ body.theme-neon .page-tab.selected { color: #070913; }
       <button class="sky-tile day" data-sky="day" style="background:linear-gradient(180deg,#2F78C4,#5FA0DC,#A3CBEA,#E3EDF0)" type="button">낮</button>
       <button class="sky-tile" data-sky="dusk" style="background:linear-gradient(180deg,#3F5590,#6A719F,#B48F98,#F0AE78)" type="button">노을</button>
       <button class="sky-tile" data-sky="night" style="background:linear-gradient(180deg,#070C22,#111A40,#28305F,#565488)" type="button">밤</button>
+    </div>
+    <div class="settings-sec">🌤 하늘대시 날씨 도시</div>
+    <div class="city-grid">
+      <button class="city-chip" data-city="auto" type="button">📍 자동</button>
+      <button class="city-chip" data-city="tokyo" type="button">도쿄</button>
+      <button class="city-chip" data-city="osaka" type="button">오사카</button>
+      <button class="city-chip" data-city="seoul" type="button">서울</button>
+      <button class="city-chip" data-city="busan" type="button">부산</button>
+      <button class="city-chip" data-city="fukuoka" type="button">후쿠오카</button>
     </div>
   </div>
 </div>
@@ -1444,6 +1608,111 @@ body.theme-neon .page-tab.selected { color: #070913; }
     });
   });
 
+  // Haneul Dash (Desk Clock · Weather · PC Monitor · Media)
+  const dashToggleBtn = document.getElementById("dash-toggle-btn");
+  const dashDate = document.getElementById("dash-date");
+  const dashTime = document.getElementById("dash-time");
+  const dashSec = document.getElementById("dash-sec");
+  const dashWIcon = document.getElementById("dash-w-icon");
+  const dashWMain = document.getElementById("dash-w-main");
+  const dashWSub = document.getElementById("dash-w-sub");
+  const dashPcName = document.getElementById("dash-pc-name");
+  const dashUptime = document.getElementById("dash-uptime");
+  const dashCpuTxt = document.getElementById("dash-cpu-txt");
+  const dashCpuBar = document.getElementById("dash-cpu-bar");
+  const dashRamTxt = document.getElementById("dash-ram-txt");
+  const dashRamBar = document.getElementById("dash-ram-bar");
+  const dashNetDown = document.getElementById("dash-net-down");
+  const dashNetUp = document.getElementById("dash-net-up");
+
+  state.dashMode = localStorage.getItem("hd_dash") === "1";
+  state.weatherCity = localStorage.getItem("hd_city") || "auto";
+
+  function syncCityChips() {
+    document.querySelectorAll("[data-city]").forEach((el) => {
+      el.classList.toggle("selected", el.dataset.city === state.weatherCity);
+    });
+  }
+  syncCityChips();
+
+  async function refreshWeather() {
+    try {
+      const resp = await fetch(`/api/weather?city=${encodeURIComponent(state.weatherCity)}`);
+      if (!resp.ok) return;
+      const w = await resp.json();
+      dashWIcon.textContent = w.icon || "🌤";
+      if (w.ok && typeof w.tempC === "number") {
+        dashWMain.textContent = `${w.city} ${w.tempC}°C · ${w.label}`;
+        const range = (typeof w.highC === "number" && typeof w.lowC === "number")
+          ? `최고 ${w.highC}° / 최저 ${w.lowC}°`
+          : "";
+        dashWSub.textContent = `체감 ${w.feelsLikeC}°C${range ? " · " + range : ""}`;
+      } else {
+        dashWMain.textContent = `${w.city || "날씨"}`;
+        dashWSub.textContent = w.label || "오프라인";
+      }
+    } catch (_) {}
+  }
+
+  function tickDashClock() {
+    const d = new Date();
+    const days = ["일", "월", "화", "수", "목", "금", "토"];
+    dashTime.textContent = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    dashSec.textContent = String(d.getSeconds()).padStart(2, "0");
+    dashDate.textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 (${days[d.getDay()]})`;
+  }
+  tickDashClock();
+  setInterval(tickDashClock, 1000);
+
+  function setDashMode(on) {
+    state.dashMode = Boolean(on);
+    localStorage.setItem("hd_dash", state.dashMode ? "1" : "0");
+    body.classList.toggle("dash-mode", state.dashMode);
+    dashToggleBtn.classList.toggle("active", state.dashMode);
+    dashToggleBtn.textContent = state.dashMode ? "🎛" : "🌤";
+    if (state.dashMode) {
+      tickDashClock();
+      refreshWeather();
+    } else {
+      requestAnimationFrame(() => {
+        positionPillIndicator();
+        updateSquareSizing();
+      });
+    }
+  }
+  setDashMode(state.dashMode);
+  setInterval(() => { if (state.dashMode) refreshWeather(); }, 600000);
+
+  dashToggleBtn.addEventListener("click", () => {
+    unlockAudioAndWake();
+    triggerHaptic();
+    setDashMode(!state.dashMode);
+    showToast(state.dashMode ? "🌤 하늘대시 모드" : "🎛 스트림덱 모드");
+  });
+  document.getElementById("dash-back-deck").addEventListener("click", () => {
+    triggerHaptic();
+    setDashMode(false);
+  });
+  document.getElementById("dash-prev").addEventListener("click", () => {
+    unlockAudioAndWake(); triggerHaptic(); sendWs({ type: "media_control", command: "prev_track" });
+  });
+  document.getElementById("dash-play").addEventListener("click", () => {
+    unlockAudioAndWake(); triggerHaptic(); sendWs({ type: "media_control", command: "play_pause" });
+  });
+  document.getElementById("dash-next").addEventListener("click", () => {
+    unlockAudioAndWake(); triggerHaptic(); sendWs({ type: "media_control", command: "next_track" });
+  });
+  document.querySelectorAll("[data-city]").forEach((el) => {
+    el.addEventListener("click", () => {
+      triggerHaptic();
+      state.weatherCity = el.dataset.city;
+      localStorage.setItem("hd_city", state.weatherCity);
+      syncCityChips();
+      refreshWeather();
+      showToast(`날씨 도시: ${el.textContent.trim()}`);
+    });
+  });
+
   function positionPillIndicator() {
     const tabs = pillbar.querySelectorAll(".page-tab");
     const activeTab = tabs[state.pageIndex];
@@ -1521,6 +1790,7 @@ body.theme-neon .page-tab.selected { color: #070913; }
       if (data.type === "deck_sync") {
         state.serverName = data.serverName || "하늘덱 PC";
         setConnStatus("connected", state.serverName);
+        dashPcName.textContent = `💻 ${state.serverName}`;
         if (data.gridCols >= 2) state.gridCols = data.gridCols;
         if (data.gridRows >= 2) state.gridRows = data.gridRows;
         if (Array.isArray(data.pages) && data.pages.length) state.pages = data.pages;
@@ -1535,6 +1805,14 @@ body.theme-neon .page-tab.selected { color: #070913; }
         ramArc.style.strokeDashoffset = `${circ * (1 - ram / 100)}`;
         cpuVal.textContent = `${Math.round(cpu)}%`;
         ramVal.textContent = `${Math.round(ram)}%`;
+        dashCpuTxt.textContent = `${Math.round(cpu)}%`;
+        dashCpuBar.style.width = `${cpu}%`;
+        const ramDetail = (data.ramTotalGb > 0) ? `${data.ramUsedGb} / ${data.ramTotalGb} GB (${Math.round(ram)}%)` : `${Math.round(ram)}%`;
+        dashRamTxt.textContent = ramDetail;
+        dashRamBar.style.width = `${ram}%`;
+        if (typeof data.netDownMbps === "number") dashNetDown.textContent = `↓ ${data.netDownMbps.toFixed(1)} Mbps`;
+        if (typeof data.netUpMbps === "number") dashNetUp.textContent = `↑ ${data.netUpMbps.toFixed(1)} Mbps`;
+        if (data.uptime) dashUptime.textContent = `가동 ${data.uptime}`;
         if (typeof data.volume === "number" && !draggingVol) state.volume = data.volume;
         if (typeof data.muted === "boolean") state.muted = data.muted;
         updateAudioUI();

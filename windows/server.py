@@ -161,6 +161,7 @@ class HaneulDeckServer:
         app.router.add_get("/icon-512.png", self._handle_icon)
         app.router.add_get("/favicon.ico", self._handle_icon)
         app.router.add_get("/api/info", self._handle_info)
+        app.router.add_get("/api/weather", self._handle_weather)
         app.router.add_get("/ws", self._handle_ws)
         return app
 
@@ -183,6 +184,12 @@ class HaneulDeckServer:
 
     async def _handle_info(self, _request: web.Request) -> web.Response:
         return web.json_response(self.info_payload())
+
+    async def _handle_weather(self, request: web.Request) -> web.Response:
+        import weather
+        city = request.query.get("city", "auto")
+        data = await asyncio.to_thread(weather.get_weather, city)
+        return web.json_response(data)
 
     async def _handle_ws(self, request: web.Request) -> web.WebSocketResponse:
         ws = web.WebSocketResponse(heartbeat=25.0)
@@ -272,6 +279,13 @@ class HaneulDeckServer:
         if msg_type == "toggle_mute":
             await asyncio.to_thread(self.engine.audio.toggle_mute)
             await self._broadcast_json(self.engine.sample_telemetry())
+            return
+
+        if msg_type == "media_control":
+            cmd = str(data.get("command", "")).strip()
+            if cmd:
+                await asyncio.to_thread(self.engine.media_control, cmd)
+                await self._broadcast_json(self.engine.sample_telemetry())
             return
 
         if msg_type == "set_theme":
