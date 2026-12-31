@@ -81,6 +81,7 @@ class HaneulDeckServer:
         on_clients_changed: Optional[Callable[[int], None]] = None,
         on_theme_changed: Optional[Callable[[str, str], None]] = None,
         on_action_executed: Optional[Callable[[str, bool], None]] = None,
+        on_grid_changed: Optional[Callable[[int, int], None]] = None,
     ) -> None:
         self.store = store
         self.engine = engine or DeckEngine()
@@ -91,6 +92,7 @@ class HaneulDeckServer:
         self.on_clients_changed = on_clients_changed
         self.on_theme_changed = on_theme_changed
         self.on_action_executed = on_action_executed
+        self.on_grid_changed = on_grid_changed
 
         self.server_name = socket.gethostname() or "Windows-PC"
         self.clients: Set[web.WebSocketResponse] = set()
@@ -283,6 +285,21 @@ class HaneulDeckServer:
             if self.on_theme_changed:
                 try:
                     self.on_theme_changed(theme, haneul_sky)
+                except Exception:
+                    pass
+            return
+
+        if msg_type == "set_grid":
+            try:
+                cols = int(data.get("gridCols", 5))
+                rows = int(data.get("gridRows", 3))
+            except (TypeError, ValueError):
+                return
+            cols, rows = self.store.update_grid(cols, rows)
+            await self._broadcast_json(self.build_deck_sync_payload())
+            if self.on_grid_changed:
+                try:
+                    self.on_grid_changed(cols, rows)
                 except Exception:
                     pass
             return

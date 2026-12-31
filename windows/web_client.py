@@ -428,6 +428,37 @@ body.theme-neon .theme-btn { background: var(--page-accent); color: #070913; }
   gap: 9px;
   padding: 2px;
 }
+.deck-page.layout-large {
+  gap: 12px;
+  padding: 4px 6px;
+  place-items: center;
+  place-content: center;
+}
+.deck-page.layout-large .deck-key,
+.deck-page.layout-large .key-empty {
+  width: 100%;
+  height: 100%;
+  max-width: var(--sq-size, 100%);
+  max-height: var(--sq-size, 100%);
+  aspect-ratio: 1 / 1;
+  border-radius: 22px;
+  gap: 7px;
+  padding: 10px;
+}
+.deck-page.layout-large .key-icon-wrap {
+  width: 52px;
+  height: 52px;
+}
+.deck-page.layout-large .key-icon-wrap svg {
+  width: 30px;
+  height: 30px;
+}
+.deck-page.layout-large .key-label {
+  font-size: 13.5px;
+}
+.deck-page.layout-large .key-sub {
+  font-size: 10.5px;
+}
 
 /* Dual-Theme Tactile Animated Keys */
 .deck-key {
@@ -637,8 +668,8 @@ body.theme-neon .page-tab { color: rgba(255,255,255,0.78); }
 .page-tab.selected { color: var(--active-ink); font-weight: 800; }
 body.theme-neon .page-tab.selected { color: #070913; }
 
-/* Theme Picker Modal */
-#theme-modal {
+/* Settings Modal */
+#settings-modal {
   position: fixed;
   inset: 0;
   z-index: 40;
@@ -648,13 +679,15 @@ body.theme-neon .page-tab.selected { color: #070913; }
   background: rgba(7, 12, 34, 0.45);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  padding: 16px;
+  padding: 14px;
 }
-#theme-modal.open { display: flex; }
+#settings-modal.open { display: flex; }
 .modal-card {
   width: min(460px, 100%);
-  border-radius: 26px;
-  padding: 18px;
+  max-height: 92vh;
+  overflow-y: auto;
+  border-radius: 24px;
+  padding: 16px 18px;
   background: var(--glass);
   border: 1px solid var(--line);
   backdrop-filter: blur(26px);
@@ -662,49 +695,47 @@ body.theme-neon .page-tab.selected { color: #070913; }
   color: var(--ink);
   box-shadow: 0 20px 50px rgba(7, 12, 34, 0.35);
 }
-body.theme-neon .modal-card {
-  background: rgba(17, 23, 43, 0.94);
-  border-color: rgba(255,255,255,0.16);
-  color: #FFFFFF;
-}
 .modal-head {
-  display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;
+  display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;
 }
-.modal-head h2 { margin: 0; font-size: 18px; }
+.modal-head h2 { margin: 0; font-size: 17px; }
+.settings-sec {
+  font-size: 11.5px; font-weight: 800; color: var(--ink-dim);
+  margin: 10px 0 6px; letter-spacing: 0.02em;
+}
+.layout-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px;
+}
+.layout-chip {
+  height: 44px; border-radius: 14px; border: 1.5px solid var(--line);
+  background: var(--field); color: var(--ink);
+  font-size: 12.5px; font-weight: 800; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  transition: transform 0.14s, background 0.14s, border-color 0.14s;
+}
+.layout-chip.selected {
+  background: var(--active); color: var(--active-ink);
+  border-color: var(--active);
+}
 .sky-strip {
-  width: 100%; height: 48px; border-radius: 14px; border: 1.5px solid rgba(255,255,255,0.45);
-  color: #FFFFFF; font-size: 13.5px; font-weight: 800; text-align: left; padding: 0 14px;
+  width: 100%; height: 42px; border-radius: 14px; border: 1.5px solid rgba(255,255,255,0.45);
+  color: #FFFFFF; font-size: 13px; font-weight: 800; text-align: left; padding: 0 14px;
   background: linear-gradient(90deg, #111A40, #FBD5B4, #5FA0DC, #F0AE78, #070C22);
   text-shadow: 0 1px 3px rgba(0,0,0,0.45);
   margin-bottom: 8px; cursor: pointer;
 }
 .sky-grid {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px;
+  display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 7px; margin-bottom: 4px;
 }
 .sky-tile {
-  height: 44px; border-radius: 14px; border: 1.5px solid rgba(255,255,255,0.42);
-  font-size: 13px; font-weight: 800; text-align: left; padding: 0 14px; cursor: pointer;
+  height: 40px; border-radius: 12px; border: 1.5px solid rgba(255,255,255,0.42);
+  font-size: 12px; font-weight: 800; text-align: center; padding: 0 6px; cursor: pointer;
   color: #FFFFFF; text-shadow: 0 1px 3px rgba(0,0,0,0.35);
 }
 .sky-tile.day { color: #111A33; text-shadow: none; }
 .sky-strip.selected, .sky-tile.selected {
   border: 2.5px solid var(--active);
-  box-shadow: 0 0 0 2px rgba(255,255,255,0.4);
-}
-.neon-choice {
-  width: 100%; border-radius: 18px; padding: 12px 14px;
-  border: 1.5px solid var(--line); background: var(--field); color: var(--ink);
-  display: flex; align-items: center; gap: 12px; cursor: pointer; text-align: left;
-}
-body.theme-neon .neon-choice {
-  background: rgba(21, 29, 54, 0.92);
-  border-color: #00F5D4;
-  color: #FFFFFF;
-}
-.neon-badge {
-  width: 38px; height: 38px; border-radius: 12px; background: #070913;
-  border: 2px solid #00F5D4; color: #00F5D4;
-  display: flex; align-items: center; justify-content: center; font-weight: 900;
+  box-shadow: 0 0 0 2px rgba(255,255,255,0.45);
 }
 
 /* Toast */
@@ -758,6 +789,7 @@ body.theme-neon .neon-choice {
   </div>
 
   <header id="hud">
+    <button class="icon-btn" id="settings-btn" type="button" aria-label="설정" title="설정">⚙️</button>
     <div class="pill" id="conn-pill">
       <span class="status-dot connecting" id="status-dot"></span>
       <span id="status-text">연결 중...</span>
@@ -804,6 +836,30 @@ body.theme-neon .neon-choice {
       <div id="pill-indicator"></div>
     </div>
   </nav>
+</div>
+
+<div id="settings-modal">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2>⚙️ 하늘덱 설정</h2>
+      <button class="icon-btn" id="settings-close" type="button">✕</button>
+    </div>
+    <div class="settings-sec">버튼 배열 · 크기</div>
+    <div class="layout-grid">
+      <button class="layout-chip" data-grid="5x2" type="button">⬛ 5×2 큰 정사각형</button>
+      <button class="layout-chip" data-grid="5x3" type="button">▦ 5×3 기본</button>
+      <button class="layout-chip" data-grid="4x3" type="button">▦ 4×3 여유</button>
+      <button class="layout-chip" data-grid="4x2" type="button">⬛ 4×2 초대형</button>
+    </div>
+    <div class="settings-sec">하늘 배경 테마</div>
+    <button class="sky-strip" data-sky="auto" type="button">☁ 지금 시각에 맞춰 (자동)</button>
+    <div class="sky-grid">
+      <button class="sky-tile" data-sky="dawn" style="background:linear-gradient(180deg,#5F7DB8,#93A3D0,#D9BFD0,#FBD5B4)" type="button">새벽</button>
+      <button class="sky-tile day" data-sky="day" style="background:linear-gradient(180deg,#2F78C4,#5FA0DC,#A3CBEA,#E3EDF0)" type="button">낮</button>
+      <button class="sky-tile" data-sky="dusk" style="background:linear-gradient(180deg,#3F5590,#6A719F,#B48F98,#F0AE78)" type="button">노을</button>
+      <button class="sky-tile" data-sky="night" style="background:linear-gradient(180deg,#070C22,#111A40,#28305F,#565488)" type="button">밤</button>
+    </div>
+  </div>
 </div>
 
 <div id="toast"></div>
@@ -1039,9 +1095,18 @@ body.theme-neon .neon-choice {
     return SKY_TONES.night;
   }
 
+  function syncSettingsUI() {
+    const curGrid = `${state.gridCols}x${state.gridRows}`;
+    document.querySelectorAll("[data-grid]").forEach((el) => {
+      el.classList.toggle("selected", el.dataset.grid === curGrid);
+    });
+    document.querySelectorAll("[data-sky]").forEach((el) => {
+      el.classList.toggle("selected", el.dataset.sky === state.sky);
+    });
+  }
+
   function applyThemeVars() {
     state.theme = "haneul";
-    state.sky = "auto";
     body.classList.remove("theme-neon");
     body.classList.add("theme-haneul");
 
@@ -1049,7 +1114,7 @@ body.theme-neon .neon-choice {
     const accent = page ? page.accentColor : "#4C9BEA";
     document.documentElement.style.setProperty("--page-accent", accent);
 
-    const tone = resolveSkyTone("auto");
+    const tone = resolveSkyTone(state.sky || "auto");
     const isNight = tone.night > 0.5;
     const root = document.documentElement.style;
     if (isNight) {
@@ -1084,6 +1149,7 @@ body.theme-neon .neon-choice {
 
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute("content", rgbStr(tone.top, 1));
+    syncSettingsUI();
     positionPillIndicator();
   }
 
@@ -1236,15 +1302,34 @@ body.theme-neon .neon-choice {
 
   // Render Pages & PillBar
   const keyEls = new Map();
+  function updateSquareSizing() {
+    const cols = Math.max(2, state.gridCols);
+    const rows = Math.max(2, state.gridRows);
+    if (rows !== 2) return;
+    const rect = pagerViewport.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const gap = 12;
+    const padX = 12, padY = 8;
+    const maxW = (rect.width - padX - gap * (cols - 1)) / cols;
+    const maxH = (rect.height - padY - gap * (rows - 1)) / rows;
+    const sq = Math.max(64, Math.floor(Math.min(maxW, maxH)));
+    pagerTrack.querySelectorAll(".deck-page.layout-large").forEach((g) => {
+      g.style.setProperty("--sq-size", `${sq}px`);
+      g.style.gridTemplateColumns = `repeat(${cols}, ${sq}px)`;
+      g.style.gridTemplateRows = `repeat(${rows}, ${sq}px)`;
+    });
+  }
+
   function renderDeck() {
     pagerTrack.innerHTML = "";
     keyEls.clear();
     const cols = Math.max(2, state.gridCols);
     const rows = Math.max(2, state.gridRows);
+    const isLargeSq = rows === 2;
 
     state.pages.forEach((page) => {
       const grid = document.createElement("section");
-      grid.className = "deck-page";
+      grid.className = isLargeSq ? "deck-page layout-large" : "deck-page";
       grid.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
       grid.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
 
@@ -1314,8 +1399,50 @@ body.theme-neon .neon-choice {
     if (state.pageIndex >= state.pages.length) state.pageIndex = Math.max(0, state.pages.length - 1);
     pagerTrack.style.transform = `translateX(-${state.pageIndex * 100}%)`;
     applyThemeVars();
-    requestAnimationFrame(positionPillIndicator);
+    requestAnimationFrame(() => {
+      positionPillIndicator();
+      updateSquareSizing();
+    });
   }
+
+  window.addEventListener("resize", () => { updateSquareSizing(); });
+
+  // Settings Modal (top-left gear button)
+  const settingsBtn = document.getElementById("settings-btn");
+  const settingsModal = document.getElementById("settings-modal");
+  const settingsClose = document.getElementById("settings-close");
+  settingsBtn.addEventListener("click", () => {
+    unlockAudioAndWake();
+    triggerHaptic();
+    syncSettingsUI();
+    settingsModal.classList.add("open");
+  });
+  settingsClose.addEventListener("click", () => settingsModal.classList.remove("open"));
+  settingsModal.addEventListener("click", (e) => {
+    if (e.target === settingsModal) settingsModal.classList.remove("open");
+  });
+  document.querySelectorAll("[data-grid]").forEach((el) => {
+    el.addEventListener("click", () => {
+      triggerHaptic();
+      const [c, r] = el.dataset.grid.split("x").map(Number);
+      state.gridCols = c;
+      state.gridRows = r;
+      renderDeck();
+      sendWs({ type: "set_grid", gridCols: c, gridRows: r });
+      showToast(`배열을 ${c}×${r}(으)로 변경했습니다`);
+    });
+  });
+  document.querySelectorAll("[data-sky]").forEach((el) => {
+    el.addEventListener("click", () => {
+      triggerHaptic();
+      state.theme = "haneul";
+      state.sky = el.dataset.sky;
+      localStorage.setItem("hd_theme", "haneul");
+      localStorage.setItem("hd_sky", state.sky);
+      applyThemeVars();
+      sendWs({ type: "set_theme", theme: "haneul", haneulSky: state.sky });
+    });
+  });
 
   function positionPillIndicator() {
     const tabs = pillbar.querySelectorAll(".page-tab");

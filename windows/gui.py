@@ -256,6 +256,7 @@ class HaneulDeckGUI:
             on_clients_changed=self._on_clients_changed_threadsafe,
             on_theme_changed=self._on_theme_changed_threadsafe,
             on_action_executed=self._on_action_executed_threadsafe,
+            on_grid_changed=self._on_grid_changed_threadsafe,
         )
         self.server.start_background()
 
@@ -295,6 +296,20 @@ class HaneulDeckGUI:
         if not self._quitting:
             prefix = "✓ 실행됨:" if ok else "⚠ 실패:"
             self.root.after(0, lambda: self.toast_var.set(f"{prefix} {message}"))
+
+    def _on_grid_changed_threadsafe(self, cols: int, rows: int) -> None:
+        self.config_data["gridCols"] = cols
+        self.config_data["gridRows"] = rows
+        if not self._quitting:
+            def _apply() -> None:
+                label = f"{cols}×{rows}"
+                if label in ("5×2", "5×3", "4×3", "4×2"):
+                    self.grid_var.set(label)
+                self.selected_slot = 0
+                self._refresh_grid()
+                self._load_slot_into_inspector(0)
+                self.toast_var.set(f"기기에서 버튼 배열을 {label}(으)로 변경했습니다.")
+            self.root.after(0, _apply)
 
     def _build_ui(self) -> None:
         self.root.grid_columnconfigure(0, weight=1)
@@ -400,10 +415,10 @@ class HaneulDeckGUI:
         self.grid_label.pack(side="left", padx=(0, 6))
 
         cur_grid = f"{self.config_data.get('gridCols', 5)}×{self.config_data.get('gridRows', 3)}"
-        self.grid_var = ctk.StringVar(value=cur_grid if cur_grid in ("5×3", "4×3", "4×2") else "5×3")
+        self.grid_var = ctk.StringVar(value=cur_grid if cur_grid in ("5×2", "5×3", "4×3", "4×2") else "5×3")
         self.grid_menu = ctk.CTkOptionMenu(
             grid_box,
-            values=["5×3", "4×3", "4×2"],
+            values=["5×2", "5×3", "4×3", "4×2"],
             variable=self.grid_var,
             command=self._on_grid_changed,
             width=82,
@@ -435,7 +450,7 @@ class HaneulDeckGUI:
 
         self.grid_header_label = ctk.CTkLabel(
             self.grid_card,
-            text="편집할 버튼을 누르세요 (저장 즉시 아이폰 XR에 반영됩니다)",
+            text="편집할 버튼을 누르세요 (저장 즉시 연결된 기기에 반영됩니다)",
             font=ctk.CTkFont(family="Malgun Gothic", size=13, weight="bold"),
         )
         self.grid_header_label.grid(row=0, column=0, sticky="w", padx=20, pady=(16, 6))

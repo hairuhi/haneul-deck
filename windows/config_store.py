@@ -139,6 +139,15 @@ class ConfigStore:
             self._write_file(self._data)
             return self._data["theme"], self._data["haneulSky"]
 
+    def update_grid(self, cols: int, rows: int) -> Tuple[int, int]:
+        with self._lock:
+            c = max(2, min(6, int(cols)))
+            r = max(2, min(4, int(rows)))
+            self._data["gridCols"] = c
+            self._data["gridRows"] = r
+            self._write_file(self._data)
+            return c, r
+
     def reset_to_defaults(self) -> Dict[str, Any]:
         with self._lock:
             self._data = get_default_config()
