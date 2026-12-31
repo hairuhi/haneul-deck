@@ -146,16 +146,20 @@ def download_and_launch_updater(
         "    Start-Sleep -Milliseconds 500\n"
         "  }\n"
         "}\n"
-        "Start-Process -FilePath $target\n"
+        "Get-ChildItem Env: | Where-Object { $_.Name -like '_PYI*' -or $_.Name -like '_MEI*' } | ForEach-Object { Remove-Item \"Env:$($_.Name)\" -ErrorAction SilentlyContinue }\n"
+        "Start-Process -FilePath 'explorer.exe' -ArgumentList $target\n"
         "Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue\n"
     )
     ps_path.write_text(ps_content, encoding="utf-8-sig")
 
-    clean_env = {
-        k: v
-        for k, v in os.environ.items()
-        if not k.startswith(("_MEI", "PYINSTALLER", "TCL_LIBRARY", "TK_LIBRARY"))
-    }
+    clean_env = {}
+    for k, v in os.environ.items():
+        ku = k.upper()
+        if ku.startswith(("_MEI", "_PYI", "PYINSTALLER", "TCL_LIBRARY", "TK_LIBRARY")):
+            continue
+        if ku == "PATH":
+            v = ";".join(p for p in v.split(";") if "_MEI" not in p.upper())
+        clean_env[k] = v
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     subprocess.Popen(
         [
