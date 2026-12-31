@@ -815,13 +815,6 @@ body.theme-neon .neon-choice {
       <button class="sky-tile" data-theme="haneul" data-sky="dusk" style="background:linear-gradient(180deg,#3F5590,#6A719F,#B48F98,#F0AE78)" type="button">노을</button>
       <button class="sky-tile" data-theme="haneul" data-sky="night" style="background:linear-gradient(180deg,#070C22,#111A40,#28305F,#565488)" type="button">밤</button>
     </div>
-    <button class="neon-choice" data-theme="neon" id="neon-choice" type="button">
-      <div class="neon-badge">⚡</div>
-      <div>
-        <div style="font-size:14.5px;font-weight:800;">네온 글로우</div>
-        <div style="font-size:11.5px;opacity:0.72;">어두운 배경 · 네온 파동 리플 · 탄성 바운스</div>
-      </div>
-    </button>
   </div>
 </div>
 

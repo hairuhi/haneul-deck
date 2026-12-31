@@ -329,34 +329,16 @@ class HaneulDeckGUI:
         )
         self.status_badge.pack(side="left")
 
-        # Theme controls (center) — explicit pill buttons for crisp active/inactive contrast
+        # Theme controls (center) — Haneul sky time-of-day selector
         theme_box = ctk.CTkFrame(self.header_frame, fg_color="transparent")
         theme_box.grid(row=0, column=1, padx=8, pady=10)
 
-        self.theme_pill = ctk.CTkFrame(theme_box, corner_radius=16)
-        self.theme_pill.pack(side="left", padx=(0, 8))
-
-        self.btn_theme_haneul = ctk.CTkButton(
-            self.theme_pill,
-            text="☁ 하늘탭 디자인",
-            command=lambda: self._on_theme_segment_changed("haneul"),
-            corner_radius=13,
-            height=30,
-            width=120,
+        self.sky_title_label = ctk.CTkLabel(
+            theme_box,
+            text="☁ 하늘",
             font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold"),
         )
-        self.btn_theme_haneul.pack(side="left", padx=(3, 2), pady=3)
-
-        self.btn_theme_neon = ctk.CTkButton(
-            self.theme_pill,
-            text="⚡ 네온 글로우",
-            command=lambda: self._on_theme_segment_changed("neon"),
-            corner_radius=13,
-            height=30,
-            width=112,
-            font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold"),
-        )
-        self.btn_theme_neon.pack(side="left", padx=(2, 3), pady=3)
+        self.sky_title_label.pack(side="left", padx=(0, 6))
 
         self.sky_var = ctk.StringVar(value=SKY_LABELS.get(self.config_data.get("haneulSky", "auto"), "지금 시각에 맞춰"))
         self.sky_menu = ctk.CTkOptionMenu(
@@ -364,7 +346,7 @@ class HaneulDeckGUI:
             values=[SKY_LABELS[k] for k in VALID_SKY_MODES],
             variable=self.sky_var,
             command=self._on_sky_changed,
-            width=136,
+            width=142,
             corner_radius=12,
             font=ctk.CTkFont(family="Malgun Gothic", size=12),
         )
@@ -513,7 +495,7 @@ class HaneulDeckGUI:
         )
         self.symbol_menu.grid(row=6, column=0, sticky="ew", padx=10, pady=(0, 6))
 
-        self.lbl_color_caption = self._add_caption("강조 / 네온 색상", 7)
+        self.lbl_color_caption = self._add_caption("버튼 강조 색상", 7)
         self.selected_color = NEON_COLORS[0][1]
         self.swatch_frame = ctk.CTkFrame(self.inspector_card, fg_color="transparent")
         self.swatch_frame.grid(row=8, column=0, sticky="w", padx=10, pady=(0, 6))
@@ -642,6 +624,7 @@ class HaneulDeckGUI:
             frame.configure(fg_color=pal["card"], border_color=pal["card_border"])
 
         self.title_label.configure(text_color=pal["ink"])
+        self.sky_title_label.configure(text_color=pal["ink"])
         self.grid_label.configure(text_color=pal["ink_dim"])
         self.grid_header_label.configure(text_color=pal["ink"])
         self.insp_title.configure(text_color=pal["ink"])
@@ -670,21 +653,9 @@ class HaneulDeckGUI:
                 text_color=pal["ink"],
             )
 
-        self.theme_pill.configure(fg_color=pal["hover"])
-        is_haneul = theme == "haneul"
-        self.btn_theme_haneul.configure(
-            fg_color=pal["active"] if is_haneul else "transparent",
-            text_color=pal["active_ink"] if is_haneul else pal["ink"],
-            hover_color=pal["active"] if is_haneul else pal["field"],
-        )
-        self.btn_theme_neon.configure(
-            fg_color=pal["active"] if not is_haneul else "transparent",
-            text_color=pal["active_ink"] if not is_haneul else pal["ink"],
-            hover_color=pal["active"] if not is_haneul else pal["field"],
-        )
-
         self.qr_btn.configure(fg_color=pal["active"], text_color=pal["active_ink"], hover_color=pal["accent"])
         self.scr01_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
+        self.update_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
         self.save_btn.configure(fg_color=pal["active"], text_color=pal["active_ink"], hover_color=pal["accent"])
         self.browse_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
         self.test_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
@@ -1275,18 +1246,19 @@ class HaneulDeckGUI:
             text_color=pal["ink"],
         ).pack(pady=(18, 6))
 
-        status_var = ctk.StringVar(value="GitHub에서 최신 버전을 확인하고 있습니다...")
-        ctk.CTkLabel(
+        status_var = ctk.StringVar(value="🔍 GitHub에서 최신 버전 확인 중...")
+        status_lbl = ctk.CTkLabel(
             win,
             textvariable=status_var,
-            font=ctk.CTkFont(family="Malgun Gothic", size=12.5),
-            text_color=pal["ink_dim"],
+            font=ctk.CTkFont(family="Malgun Gothic", size=13.5, weight="bold"),
+            text_color=pal["ink"],
             justify="center",
-        ).pack(pady=(0, 10), padx=18)
+        )
+        status_lbl.pack(pady=(0, 10), padx=18)
 
         log_box = ctk.CTkTextbox(
             win,
-            height=175,
+            height=155,
             corner_radius=14,
             fg_color=pal["bg"],
             text_color=pal["ink"],
@@ -1319,8 +1291,11 @@ class HaneulDeckGUI:
         )
         install_btn.pack(pady=(0, 8), padx=22, fill="x")
 
+        btn_row = ctk.CTkFrame(win, fg_color="transparent")
+        btn_row.pack(pady=(0, 8), padx=22, fill="x")
+
         recheck_btn = ctk.CTkButton(
-            win,
+            btn_row,
             text="🔍 다시 확인",
             corner_radius=14,
             height=34,
@@ -1328,10 +1303,26 @@ class HaneulDeckGUI:
             text_color=pal["ink"],
             font=ctk.CTkFont(family="Malgun Gothic", size=12),
         )
-        recheck_btn.pack(pady=(0, 8), padx=22, fill="x")
+        recheck_btn.pack(side="left", expand=True, fill="x", padx=(0, 4))
+
+        web_btn = ctk.CTkButton(
+            btn_row,
+            text="🌐 릴리스 열기",
+            command=lambda: webbrowser.open(
+                (state.get("info") or {}).get("release_url")
+                or "https://github.com/hairuhi/haneul-deck/releases/latest"
+            ),
+            corner_radius=14,
+            height=34,
+            fg_color=pal["hover"],
+            text_color=pal["ink"],
+            font=ctk.CTkFont(family="Malgun Gothic", size=12),
+        )
+        web_btn.pack(side="left", expand=True, fill="x", padx=(4, 0))
 
         def _do_check() -> None:
-            status_var.set("GitHub에서 최신 버전을 확인하고 있습니다...")
+            status_var.set("🔍 GitHub에서 최신 버전 확인 중...")
+            append_log(f"🔍 현재 버전 v{APP_VERSION} — 최신 릴리스 확인 중...")
             install_btn.configure(state="disabled")
             recheck_btn.configure(state="disabled")
 
@@ -1344,21 +1335,21 @@ class HaneulDeckGUI:
                             return
                         recheck_btn.configure(state="normal")
                         if info["has_update"]:
-                            status_var.set(f"✨ 새 버전 v{info['latest']}을(를) 사용할 수 있습니다!")
+                            status_var.set(f"🎉 새 버전 v{info['latest']}이(가) 있습니다!")
                             if info.get("exe_url"):
                                 install_btn.configure(state="normal")
                             notes = info.get("notes") or "새로운 개선 사항이 포함되어 있습니다."
-                            append_log(f"[v{info['latest']} 변경사항]\n{notes}")
+                            append_log(f"✨ v{info['latest']} 업데이트 가능\n{notes}")
                         else:
-                            status_var.set(f"✓ 현재 최신 버전입니다 (v{APP_VERSION})")
-                            append_log(f"현재 설치된 v{APP_VERSION}이(가) 최신 버전입니다.")
+                            status_var.set(f"✅ 지금이 최신 버전입니다! (v{APP_VERSION})")
+                            append_log(f"✅ 확인 완료: 지금이 최신 버전(v{APP_VERSION})입니다.")
                     self.root.after(0, _apply)
                 except Exception as exc:
                     def _err() -> None:
                         if not win.winfo_exists():
                             return
                         recheck_btn.configure(state="normal")
-                        status_var.set("업데이트 확인에 실패했습니다.")
+                        status_var.set("⚠ 업데이트 확인에 실패했습니다.")
                         append_log(f"❌ 오류: {exc}")
                     self.root.after(0, _err)
             threading.Thread(target=_worker, daemon=True).start()

@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
@@ -31,27 +32,44 @@ def is_newer_version(latest: str, current: str = APP_VERSION) -> bool:
 
 
 def check_for_update(current_version: str = APP_VERSION) -> Dict[str, Any]:
-    req = urllib.request.Request(
-        GITHUB_LATEST_API,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "Cache-Control": "no-cache",
-            "User-Agent": f"HaneulDeck/{current_version}",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=8) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+    ts = int(time.time())
+    try:
+        req = urllib.request.Request(
+            f"{GITHUB_LATEST_API}?t={ts}",
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Cache-Control": "no-cache",
+                "User-Agent": f"HaneulDeck/{current_version}",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
 
-    tag = str(data.get("tag_name") or "").strip()
-    latest_ver = tag.lstrip("vV") or current_version
-    release_url = str(data.get("html_url") or GITHUB_RELEASES_URL)
-    notes = str(data.get("body") or "").strip()
+        tag = str(data.get("tag_name") or "").strip()
+        latest_ver = tag.lstrip("vV") or current_version
+        release_url = str(data.get("html_url") or GITHUB_RELEASES_URL)
+        notes = str(data.get("body") or "").strip()
 
-    exe_url: Optional[str] = None
-    for asset in data.get("assets") or []:
-        if str(asset.get("name", "")).lower() == "haneuldeck.exe":
-            exe_url = str(asset.get("browser_download_url") or "")
-            break
+        exe_url: Optional[str] = None
+        for asset in data.get("assets") or []:
+            if str(asset.get("name", "")).lower() == "haneuldeck.exe":
+                exe_url = str(asset.get("browser_download_url") or "")
+                break
+    except Exception:
+        # Fallback: follow GitHub's /releases/latest redirect (no API rate limit)
+        req = urllib.request.Request(
+            GITHUB_RELEASES_URL,
+            headers={"User-Agent": f"HaneulDeck/{current_version}"},
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            final_url = resp.geturl()
+        tag = final_url.rstrip("/").split("/")[-1]
+        if not tag.startswith(("v", "V")):
+            raise RuntimeError("최신 릴리스 태그를 확인할 수 없습니다.")
+        latest_ver = tag.lstrip("vV")
+        release_url = final_url
+        exe_url = f"https://github.com/hairuhi/haneul-deck/releases/download/{tag}/HaneulDeck.exe"
+        notes = ""
 
     return {
         "has_update": is_newer_version(latest_ver, current_version),
@@ -68,9 +86,9 @@ def download_and_launch_updater(
     exe_url: str,
     log: Callable[[str], None],
 ) -> bool:
-    """Download new HaneulDeck.exe and schedule a detached .bat to swap and restart.
+    """Download new HaneulDeck.exe and schedule a PowerShell script to swap and restart.
 
-    Returns True if the caller should immediately quit_app() so the swap can proceed.
+    Returns True if the caller should immediately quit so the swap can proceed.
     """
     if not exe_url:
         raise RuntimeError("릴리스에서 HaneulDeck.exe 다운로드 주소를 찾지 못했습니다.")
@@ -111,30 +129,27 @@ def download_and_launch_updater(
         return False
 
     pid = os.getpid()
-    bat_path = tmp_dir / "haneuldeck_apply_update.bat"
-    bat_content = (
-        "@echo off\r\n"
-        "chcp 65001 > nul\r\n"
-        "setlocal\r\n"
-        "set COUNT=0\r\n"
-        "ping 127.0.0.1 -n 3 > nul\r\n"
-        ":retry\r\n"
-        f'move /y "{staged_exe}" "{current_exe}" > nul 2>&1\r\n'
-        "if errorlevel 1 (\r\n"
-        "  set /a COUNT+=1\r\n"
-        f"  if %COUNT% GEQ 5 taskkill /F /PID {pid} > nul 2>&1\r\n"
-        "  if %COUNT% GEQ 20 goto fail\r\n"
-        "  ping 127.0.0.1 -n 2 > nul\r\n"
-        "  goto retry\r\n"
-        ")\r\n"
-        f'start "" "{current_exe}"\r\n'
-        'del "%~f0"\r\n'
-        "exit /b 0\r\n"
-        ":fail\r\n"
-        'del "%~f0"\r\n'
-        "exit /b 1\r\n"
+    ps_path = tmp_dir / "haneuldeck_apply_update.ps1"
+    staged_esc = str(staged_exe).replace("'", "''")
+    target_esc = str(current_exe).replace("'", "''")
+    ps_content = (
+        f"$staged = '{staged_esc}'\n"
+        f"$target = '{target_esc}'\n"
+        f"$oldPid = {pid}\n"
+        "Start-Sleep -Milliseconds 1200\n"
+        "for ($i = 0; $i -lt 25; $i++) {\n"
+        "  if ($i -eq 4) { try { Stop-Process -Id $oldPid -Force -ErrorAction SilentlyContinue } catch {} }\n"
+        "  try {\n"
+        "    Move-Item -LiteralPath $staged -Destination $target -Force -ErrorAction Stop\n"
+        "    break\n"
+        "  } catch {\n"
+        "    Start-Sleep -Milliseconds 500\n"
+        "  }\n"
+        "}\n"
+        "Start-Process -FilePath $target\n"
+        "Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue\n"
     )
-    bat_path.write_text(bat_content, encoding="utf-8")
+    ps_path.write_text(ps_content, encoding="utf-8-sig")
 
     clean_env = {
         k: v
@@ -143,7 +158,16 @@ def download_and_launch_updater(
     }
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     subprocess.Popen(
-        ["cmd", "/c", str(bat_path)],
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-WindowStyle",
+            "Hidden",
+            "-File",
+            str(ps_path),
+        ],
         creationflags=flags,
         env=clean_env,
         close_fds=True,
