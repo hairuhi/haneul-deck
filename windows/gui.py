@@ -35,6 +35,7 @@ from presets import (
     resolve_sky_tone,
 )
 from server import HaneulDeckServer, get_all_lan_ips, get_primary_lan_ip, resource_path
+from scr01 import connect_and_launch_scr01, open_scr01_wifi_settings
 
 STARTUP_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 STARTUP_REG_NAME = "HaneulDeck"
@@ -231,6 +232,7 @@ class HaneulDeckGUI:
         self._quitting = False
         self._tray_hint_shown = False
         self._qr_window: Optional[ctk.CTkToplevel] = None
+        self._scr01_window: Optional[ctk.CTkToplevel] = None
         self._sky_bg_image: Optional[ctk.CTkImage] = None
 
         ctk.set_default_color_theme("blue")
@@ -369,13 +371,23 @@ class HaneulDeckGUI:
 
         self.qr_btn = ctk.CTkButton(
             btn_box,
-            text="📱 아이폰 연결 QR",
+            text="📱 아이폰 QR",
             command=self.show_qr_modal,
             corner_radius=14,
-            width=138,
+            width=108,
             font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold"),
         )
-        self.qr_btn.pack(side="left", padx=4)
+        self.qr_btn.pack(side="left", padx=3)
+
+        self.scr01_btn = ctk.CTkButton(
+            btn_box,
+            text="📲 SCR01 연결",
+            command=self.show_scr01_modal,
+            corner_radius=14,
+            width=110,
+            font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold"),
+        )
+        self.scr01_btn.pack(side="left", padx=3)
 
         self.startup_var = ctk.BooleanVar(value=_is_startup_enabled())
         self.startup_chk = ctk.CTkCheckBox(
@@ -657,6 +669,7 @@ class HaneulDeckGUI:
         )
 
         self.qr_btn.configure(fg_color=pal["active"], text_color=pal["active_ink"], hover_color=pal["accent"])
+        self.scr01_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
         self.save_btn.configure(fg_color=pal["active"], text_color=pal["active_ink"], hover_color=pal["accent"])
         self.browse_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
         self.test_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])

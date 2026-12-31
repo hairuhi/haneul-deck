@@ -67,6 +67,38 @@ jobs:
           path: ios/HaneulDeck.ipa
           if-no-files-found: error
 
+  build-android:
+    name: Build Galaxy SCR01 / Android (.apk)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+
+      - name: Build HaneulDeck.apk
+        working-directory: android
+        run: |
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk HaneulDeck.apk
+          ls -lh HaneulDeck.apk
+
+      - name: Upload HaneulDeck.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HaneulDeck-Android-APK
+          path: android/HaneulDeck.apk
+          if-no-files-found: error
+
   build-windows:
     name: Build Windows 11 (.exe)
     runs-on: windows-latest
@@ -104,6 +136,7 @@ jobs:
             --hidden-import comtypes.stream `
             --hidden-import pycaw `
             --hidden-import web_client `
+            --hidden-import scr01 `
             windows/main.py
           if (-not (Test-Path "dist/HaneulDeck.exe")) {
             throw "dist/HaneulDeck.exe was not generated"
@@ -118,8 +151,8 @@ jobs:
           if-no-files-found: error
 
   publish-release:
-    name: Publish GitHub Release v1.1.0
-    needs: [build-ios, build-windows]
+    name: Publish GitHub Release v1.2.0
+    needs: [build-ios, build-android, build-windows]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -129,6 +162,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: HaneulDeck-iOS-IPA
+          path: release_assets
+
+      - name: Download Android APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: HaneulDeck-Android-APK
           path: release_assets
 
       - name: Download Windows EXE artifact
@@ -143,22 +182,23 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: "하늘덱 (Haneul Deck) v1.1.0 — 만료 없는 영구 홈 화면 앱 + 네이티브 IPA"
+          tag_name: v1.2.0
+          name: "하늘덱 (Haneul Deck) v1.2.0 — 아이폰 XR + Galaxy SCR01 지원"
           body: |
-            ## 하늘덱 (Haneul Deck) v1.1.0
+            ## 하늘덱 (Haneul Deck) v1.2.0
 
-            **7일 만료 걱정을 완전히 없앤 버전입니다!**
+            **iPhone XR**뿐만 아니라 **Galaxy 5G Mobile Wi-Fi (SCR01)** 및 **일반 Android 기기**까지 한 번에 지원하는 버전입니다!
 
             ### 새로운 기능
-            - **만료 없는 영구 홈 화면 앱 내장 (`HaneulDeck.exe`):** Windows 11에서 실행 후 아이폰 **기본 카메라**로 QR 코드를 스캔하고 Safari **`공유(⬆️) → 홈 화면에 추가`**를 누르면, Apple 계정·사이드로딩·7일 갱신 없이 **평생 쓰는 전체화면 하늘덱 앱**이 설치됩니다! (하늘탭/네온 60fps 애니메이션 + iOS 18 탭틱 진동 + 터치음 토글 지원)
-            - **iOS 15.0+ 호환 확대 (`HaneulDeck.ipa`):** 아이폰 XR이 `iOS 15.0 ~ 16.6.1` 또는 `17.0`이라면 **TrollStore 2**로 영구 네이티브 설치도 가능합니다.
+            - **Galaxy SCR01 원클릭 USB 연결 (`📲 SCR01 연결`):** `HaneulDeck.exe` 상단 버튼 하나로 ADB 도구·`HaneulDeck.apk` 자동 설치 및 USB 포트 연결 후, 잠긴 와이파이 기계 화면 위에 하늘덱 전체화면을 바로 띄워 줍니다. (7일 만료 없음 · 하드웨어 진동 지원)
 
             ### 다운로드 파일
-            - **`HaneulDeck.exe`** — Windows 11 PC용 서버 + 내장 영구 홈 화면 앱 + 비주얼 편집기
+            - **`HaneulDeck.exe`** — Windows 11 PC용 서버 + 내장 영구 홈 화면 앱 + SCR01 원클릭 연결 + 비주얼 편집기
+            - **`HaneulDeck.apk`** — Galaxy SCR01 / Android 8.0+ 전용 앱 (USB & Wi-Fi 지원)
             - **`HaneulDeck.ipa`** — 아이폰 XR용 순수 SwiftUI 네이티브 앱 (`iOS 15.0+`)
 
             자세한 설치 방법은 저장소의 `README.md`를 참고해 주세요.
           files: |
             release_assets/HaneulDeck.exe
+            release_assets/HaneulDeck.apk
             release_assets/HaneulDeck.ipa

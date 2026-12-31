@@ -881,8 +881,9 @@ body.theme-neon .neon-choice {
   const hapticLbl = document.getElementById("hd-haptic-lbl");
   const installBanner = document.getElementById("install-banner");
 
-  // Show Home Screen guide only when opened inside normal Safari browser
-  const isStandalone = Boolean(window.navigator.standalone) || window.matchMedia("(display-mode: standalone)").matches || window.matchMedia("(display-mode: fullscreen)").matches;
+  // Show Home Screen guide only when opened inside normal Safari browser (not standalone or Android APK)
+  const isAndroidApp = Boolean(window.AndroidHaneulBridge);
+  const isStandalone = isAndroidApp || Boolean(window.navigator.standalone) || window.matchMedia("(display-mode: standalone)").matches || window.matchMedia("(display-mode: fullscreen)").matches;
   if (!isStandalone && localStorage.getItem("hd_hide_install") !== "1") {
     installBanner.classList.add("show");
   }
@@ -891,7 +892,7 @@ body.theme-neon .neon-choice {
     localStorage.setItem("hd_hide_install", "1");
   });
 
-  // Haptics (iOS 18 WebKit <input type="checkbox" switch> + Vibration API fallback) & Optional Micro-Click
+  // Haptics (Android native bridge + iOS 18 WebKit <input type="checkbox" switch> + Vibration API fallback) & Optional Micro-Click
   let audioCtx = null;
   let wakeLock = null;
   function unlockAudioAndWake() {
@@ -925,6 +926,11 @@ body.theme-neon .neon-choice {
   });
 
   function triggerHaptic() {
+    try {
+      if (window.AndroidHaneulBridge && window.AndroidHaneulBridge.vibrate) {
+        window.AndroidHaneulBridge.vibrate(14);
+      }
+    } catch (_) {}
     try { hapticLbl.click(); } catch (_) {}
     try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
     if (state.soundOn && audioCtx && audioCtx.state === "running") {
