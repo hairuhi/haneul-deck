@@ -6,6 +6,8 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -14,7 +16,9 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -25,10 +29,15 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.EditText
+import android.widget.GridLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.OutputStreamWriter
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.HttpURLConnection
@@ -37,57 +46,72 @@ import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
 
-    private lateinit var webView: WebView
+    private var webView: WebView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var currentTargetUrl = "http://127.0.0.1:8765/"
     private var udpRunning = true
     private var isShowingDeck = false
+    private var nativeMode = false
+    private var nativePageIndex = 0
+    private var nativeDeckJson: JSONObject? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        applyFullscreen()
+        try {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } catch (_: Throwable) {
+        }
 
         val prefs = getSharedPreferences("haneul_deck", Context.MODE_PRIVATE)
         currentTargetUrl = prefs.getString("last_url", "http://127.0.0.1:8765/") ?: "http://127.0.0.1:8765/"
 
-        webView = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#2F78C4"))
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.databaseEnabled = true
-            settings.cacheMode = WebSettings.LOAD_NO_CACHE
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
-            settings.mediaPlaybackRequiresUserGesture = false
+        try {
+            val wv = WebView(this).apply {
+                setBackgroundColor(Color.parseColor("#2F78C4"))
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.databaseEnabled = true
+                settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
+                settings.mediaPlaybackRequiresUserGesture = false
 
-            addJavascriptInterface(AndroidBridge(), "AndroidHaneulBridge")
-            webChromeClient = WebChromeClient()
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    super.onPageFinished(view, url)
-                    if (url != null && url.startsWith("http")) {
-                        isShowingDeck = true
+                addJavascriptInterface(AndroidBridge(), "AndroidHaneulBridge")
+                webChromeClient = WebChromeClient()
+                webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        super.onPageFinished(view, url)
+                        if (url != null && url.startsWith("http")) {
+                            isShowingDeck = true
+                        }
                     }
-                }
 
-                override fun onReceivedError(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                    error: WebResourceError?
-                ) {
-                    if (request?.isForMainFrame == true) {
-                        isShowingDeck = false
-                        showWaitingScreen()
+                    override fun onReceivedError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        error: WebResourceError?
+                    ) {
+                        if (request?.isForMainFrame == true) {
+                            isShowingDeck = false
+                            showWaitingScreen()
+                        }
                     }
                 }
             }
+            webView = wv
+            setContentView(wv)
+            applyFullscreen()
+            probeAndConnect()
+            startUdpDiscovery()
+        } catch (t: Throwable) {
+            // Fallback for stripped Android ROMs (e.g., if System WebView is missing/disabled)
+            nativeMode = true
+            showNativeDeckScreen("초기화 중... (${t.javaClass.simpleName})")
+            applyFullscreen()
+            probeAndConnectNative()
+            startUdpDiscovery()
         }
-
-        setContentView(webView)
-        probeAndConnect()
-        startUdpDiscovery()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -101,26 +125,33 @@ class MainActivity : Activity() {
     }
 
     private fun applyFullscreen() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.setDecorFitsSystemWindows(false)
-            window.insetsController?.let { ctrl ->
-                ctrl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
-                ctrl.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.setDecorFitsSystemWindows(false)
+                window.insetsController?.let { ctrl ->
+                    ctrl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    ctrl.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = (
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        or View.SYSTEM_UI_FLAG_FULLSCREEN
+                        or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    )
             }
-        } else {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = (
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                    or View.SYSTEM_UI_FLAG_FULLSCREEN
-                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                )
+        } catch (_: Throwable) {
         }
     }
 
     private fun probeAndConnect() {
+        if (nativeMode) {
+            probeAndConnectNative()
+            return
+        }
         thread {
             val candidates = listOf(currentTargetUrl, "http://127.0.0.1:8765/").distinct()
             for (url in candidates) {
@@ -129,7 +160,7 @@ class MainActivity : Activity() {
                         currentTargetUrl = url
                         getSharedPreferences("haneul_deck", Context.MODE_PRIVATE)
                             .edit().putString("last_url", url).apply()
-                        webView.loadUrl(url)
+                        webView?.loadUrl(url)
                     }
                     return@thread
                 }
@@ -143,6 +174,263 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun probeAndConnectNative() {
+        thread {
+            val candidates = listOf(currentTargetUrl, "http://127.0.0.1:8765/").distinct()
+            for (url in candidates) {
+                val deck = fetchDeckJson(url)
+                if (deck != null) {
+                    mainHandler.post {
+                        currentTargetUrl = url
+                        isShowingDeck = true
+                        nativeDeckJson = deck
+                        getSharedPreferences("haneul_deck", Context.MODE_PRIVATE)
+                            .edit().putString("last_url", url).apply()
+                        renderNativeDeck()
+                    }
+                    return@thread
+                }
+            }
+            mainHandler.post {
+                showNativeDeckScreen("PC의 HaneulDeck.exe를 켜고 [📲 SCR01 연결]을 눌러 주세요.")
+                mainHandler.postDelayed({
+                    if (!isFinishing && !isShowingDeck) probeAndConnectNative()
+                }, 2500)
+            }
+        }
+    }
+
+    private fun fetchDeckJson(baseUrl: String): JSONObject? {
+        return try {
+            val clean = baseUrl.trimEnd('/')
+            val conn = URL("$clean/api/deck").openConnection() as HttpURLConnection
+            conn.connectTimeout = 1000
+            conn.readTimeout = 1500
+            conn.requestMethod = "GET"
+            val code = conn.responseCode
+            if (code == 200) {
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                JSONObject(body)
+            } else {
+                conn.disconnect()
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun executeNativeButton(buttonId: String) {
+        triggerVibrate(14L)
+        thread {
+            try {
+                val clean = currentTargetUrl.trimEnd('/')
+                val conn = URL("$clean/api/execute").openConnection() as HttpURLConnection
+                conn.connectTimeout = 1500
+                conn.readTimeout = 2000
+                conn.requestMethod = "POST"
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                conn.doOutput = true
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use {
+                    it.write(JSONObject().put("buttonId", buttonId).toString())
+                }
+                conn.responseCode
+                conn.disconnect()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun showNativeDeckScreen(statusMsg: String) {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(40, 28, 40, 28)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#2F78C4"), Color.parseColor("#5FA0DC"), Color.parseColor("#D8E8F5"))
+            )
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(40, 32, 40, 32)
+            background = GradientDrawable().apply {
+                setColor(Color.argb(215, 255, 255, 255))
+                cornerRadius = 36f
+            }
+        }
+        val title = TextView(this).apply {
+            text = "하늘덱 (Haneul Deck)"
+            textSize = 20f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#111A33"))
+            gravity = Gravity.CENTER
+        }
+        val desc = TextView(this).apply {
+            text = statusMsg
+            textSize = 13f
+            setTextColor(Color.parseColor("#334155"))
+            gravity = Gravity.CENTER
+            setPadding(0, 12, 0, 20)
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val retryBtn = Button(this).apply {
+            text = "다시 연결"
+            setOnClickListener { probeAndConnectNative() }
+        }
+        val ipBtn = Button(this).apply {
+            text = "IP 입력"
+            setOnClickListener { openIpDialog() }
+        }
+        val wifiBtn = Button(this).apply {
+            text = "Wi-Fi 설정"
+            setOnClickListener {
+                try {
+                    startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        row.addView(retryBtn)
+        row.addView(ipBtn)
+        row.addView(wifiBtn)
+        card.addView(title)
+        card.addView(desc)
+        card.addView(row)
+        root.addView(card)
+        setContentView(root)
+    }
+
+    private fun renderNativeDeck() {
+        val deck = nativeDeckJson ?: return
+        val cols = deck.optInt("gridCols", 5).coerceIn(2, 8)
+        val rows = deck.optInt("gridRows", 3).coerceIn(2, 6)
+        val pages = deck.optJSONArray("pages") ?: JSONArray()
+        if (pages.length() == 0) {
+            showNativeDeckScreen("페이지가 없습니다.")
+            return
+        }
+        if (nativePageIndex >= pages.length()) nativePageIndex = 0
+        val page = pages.getJSONObject(nativePageIndex)
+        val buttons = page.optJSONArray("buttons") ?: JSONArray()
+        val bySlot = HashMap<Int, JSONObject>()
+        for (i in 0 until buttons.length()) {
+            val b = buttons.getJSONObject(i)
+            bySlot[b.optInt("slot", -1)] = b
+        }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 18, 24, 18)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#2F78C4"), Color.parseColor("#65A3DE"), Color.parseColor("#DCEBF6"))
+            )
+        }
+
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(4, 0, 4, 14)
+        }
+        val titleView = TextView(this).apply {
+            text = "☁ 하늘덱 · ${page.optString("name", "홈")}"
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        topBar.addView(titleView)
+
+        for (i in 0 until pages.length()) {
+            val p = pages.getJSONObject(i)
+            val pBtn = Button(this).apply {
+                text = p.optString("name", "${i + 1}")
+                textSize = 11f
+                setAllCaps(false)
+                setTextColor(if (i == nativePageIndex) Color.WHITE else Color.parseColor("#111A33"))
+                background = GradientDrawable().apply {
+                    setColor(if (i == nativePageIndex) Color.parseColor("#111A33") else Color.argb(200, 255, 255, 255))
+                    cornerRadius = 24f
+                }
+                val lp = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                lp.marginStart = 8
+                layoutParams = lp
+                setOnClickListener {
+                    nativePageIndex = i
+                    renderNativeDeck()
+                }
+            }
+            topBar.addView(pBtn)
+        }
+        root.addView(topBar)
+
+        val grid = GridLayout(this).apply {
+            columnCount = cols
+            rowCount = rows
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+
+        for (slot in 0 until (cols * rows)) {
+            val b = bySlot[slot]
+            val cell = Button(this).apply {
+                setAllCaps(false)
+                if (b != null) {
+                    text = b.optString("label", "버튼")
+                    textSize = 13f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor("#111A33"))
+                    background = GradientDrawable().apply {
+                        setColor(Color.argb(215, 255, 255, 255))
+                        cornerRadius = 28f
+                    }
+                    val bid = b.optString("id")
+                    setOnClickListener { executeNativeButton(bid) }
+                } else {
+                    text = ""
+                    isEnabled = false
+                    background = GradientDrawable().apply {
+                        setColor(Color.argb(65, 255, 255, 255))
+                        cornerRadius = 28f
+                    }
+                }
+                val lp = GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = 0
+                    columnSpec = GridLayout.spec(slot % cols, 1f)
+                    rowSpec = GridLayout.spec(slot / cols, 1f)
+                    setMargins(8, 8, 8, 8)
+                }
+                layoutParams = lp
+            }
+            grid.addView(cell)
+        }
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+            addView(grid)
+        }
+        root.addView(scroll)
+        setContentView(root)
+    }
+
     private fun isReachable(baseUrl: String): Boolean {
         return try {
             val clean = baseUrl.trimEnd('/')
@@ -153,7 +441,7 @@ class MainActivity : Activity() {
             val code = conn.responseCode
             conn.disconnect()
             code == 200
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         }
     }
@@ -183,19 +471,23 @@ class MainActivity : Activity() {
                                         currentTargetUrl = url
                                         getSharedPreferences("haneul_deck", Context.MODE_PRIVATE)
                                             .edit().putString("last_url", url).apply()
-                                        webView.loadUrl(url)
+                                        if (nativeMode) {
+                                            probeAndConnectNative()
+                                        } else {
+                                            webView?.loadUrl(url)
+                                        }
                                     }
                                 }
                             }
                         }
-                    } catch (_: Exception) {
+                    } catch (_: Throwable) {
                     }
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             } finally {
                 try {
                     socket?.close()
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                 }
             }
         }
@@ -232,31 +524,60 @@ class MainActivity : Activity() {
               </div>
             </body></html>
         """.trimIndent()
-        webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+        webView?.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+    }
+
+    private fun triggerVibrate(ms: Long) {
+        try {
+            val duration = ms.coerceIn(5L, 60L)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+                vm.defaultVibrator.vibrate(
+                    VibrationEffect.createOneShot(duration, VibrationEffect.DEFAULT_AMPLITUDE)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                val v = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    v.vibrate(VibrationEffect.createOneShot(duration, VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    v.vibrate(duration)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun openIpDialog() {
+        val input = EditText(this@MainActivity).apply {
+            hint = "예: 192.168.0.10:8765"
+            setText(currentTargetUrl.removePrefix("http://").trimEnd('/'))
+        }
+        val box = LinearLayout(this@MainActivity).apply {
+            setPadding(48, 24, 48, 8)
+            addView(input)
+        }
+        AlertDialog.Builder(this@MainActivity)
+            .setTitle("PC 주소 입력")
+            .setView(box)
+            .setPositiveButton("연결") { _, _ ->
+                val raw = input.text.toString().trim()
+                if (raw.isNotEmpty()) {
+                    val clean = if (raw.startsWith("http")) raw else "http://$raw"
+                    currentTargetUrl = if (clean.endsWith("/")) clean else "$clean/"
+                    isShowingDeck = false
+                    probeAndConnect()
+                }
+            }
+            .setNegativeButton("취소", null)
+            .show()
     }
 
     inner class AndroidBridge {
         @JavascriptInterface
         fun vibrate(ms: Long) {
-            try {
-                val duration = ms.coerceIn(5L, 60L)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
-                    vm.defaultVibrator.vibrate(
-                        VibrationEffect.createOneShot(duration, VibrationEffect.DEFAULT_AMPLITUDE)
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    val v = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        v.vibrate(VibrationEffect.createOneShot(duration, VibrationEffect.DEFAULT_AMPLITUDE))
-                    } else {
-                        @Suppress("DEPRECATION")
-                        v.vibrate(duration)
-                    }
-                }
-            } catch (_: Exception) {
-            }
+            triggerVibrate(ms)
         }
 
         @JavascriptInterface
@@ -269,36 +590,14 @@ class MainActivity : Activity() {
             mainHandler.post {
                 try {
                     startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                 }
             }
         }
 
         @JavascriptInterface
         fun openIpPrompt() {
-            mainHandler.post {
-                val input = EditText(this@MainActivity).apply {
-                    hint = "예: 192.168.0.10:8765"
-                    setText(currentTargetUrl.removePrefix("http://").trimEnd('/'))
-                }
-                val box = LinearLayout(this@MainActivity).apply {
-                    setPadding(48, 24, 48, 8)
-                    addView(input)
-                }
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("PC 주소 입력")
-                    .setView(box)
-                    .setPositiveButton("연결") { _, _ ->
-                        val raw = input.text.toString().trim()
-                        if (raw.isNotEmpty()) {
-                            val clean = if (raw.startsWith("http")) raw else "http://$raw"
-                            currentTargetUrl = if (clean.endsWith("/")) clean else "$clean/"
-                            probeAndConnect()
-                        }
-                    }
-                    .setNegativeButton("취소", null)
-                    .show()
-            }
+            mainHandler.post { openIpDialog() }
         }
     }
 }

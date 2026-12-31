@@ -145,17 +145,28 @@ def connect_and_launch_scr01(
 
     log(f"✓ 기기 연결 확인: {serial}")
 
-    # Install APK if not already present (or reinstall requested)
+    # Install or update APK if missing, outdated, or reinstall requested
     _, pkg_out, _ = _run_adb(adb, ["-s", serial, "shell", "pm", "list", "packages", ANDROID_PACKAGE])
-    if force_reinstall or ANDROID_PACKAGE not in pkg_out:
-        apk = ensure_apk(log, force_download=force_reinstall)
-        log("📲 SCR01에 하늘덱 앱 설치 중...")
+    installed_vc = 0
+    if ANDROID_PACKAGE in pkg_out:
+        _, dump_out, _ = _run_adb(adb, ["-s", serial, "shell", "dumpsys", "package", ANDROID_PACKAGE])
+        for line in dump_out.splitlines():
+            if "versionCode=" in line:
+                try:
+                    installed_vc = int(line.split("versionCode=", 1)[1].split()[0])
+                except ValueError:
+                    pass
+                break
+
+    if force_reinstall or ANDROID_PACKAGE not in pkg_out or installed_vc < 4:
+        apk = ensure_apk(log, force_download=True if (force_reinstall or installed_vc < 4) else False)
+        log("📲 SCR01에 하늘덱 앱 설치/업데이트 중...")
         irc, iout, ierr = _run_adb(adb, ["-s", serial, "install", "-r", str(apk)], timeout=90.0)
         if irc != 0 or "Success" not in iout:
             raise RuntimeError(f"APK 설치 실패: {ierr or iout}")
         log("✓ 하늘덱 앱 설치 완료!")
     else:
-        log("✓ 하늘덱 앱이 이미 설치되어 있습니다.")
+        log("✓ 하늘덱 앱이 최신 버전입니다.")
 
     # Reverse USB port so SCR01 http://127.0.0.1:8765 -> PC server port
     log(f"🔌 USB 포트 연결 중 (SCR01 8765 ↔ PC {port})...")

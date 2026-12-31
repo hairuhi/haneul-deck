@@ -151,7 +151,7 @@ jobs:
           if-no-files-found: error
 
   publish-release:
-    name: Publish GitHub Release v1.2.0
+    name: Publish GitHub Release v1.2.1
     needs: [build-ios, build-android, build-windows]
     runs-on: ubuntu-latest
     steps:
@@ -182,8 +182,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.0
-          name: "하늘덱 (Haneul Deck) v1.2.0 — 아이폰 XR + Galaxy SCR01 지원"
+          tag_name: v1.2.1
+          name: "하늘덱 (Haneul Deck) v1.2.1 — SCR01 안정화 패치"
           body: |
             ## 하늘덱 (Haneul Deck) v1.2.0
 
