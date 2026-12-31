@@ -1,0 +1,160 @@
+name: Build & Release Haneul Deck
+
+on:
+  push:
+    branches:
+      - main
+      - 'release/**'
+      - 'feat/**'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios:
+    name: Build iPhone XR (.ipa)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos || true
+
+      - name: Ensure XcodeGen is installed
+        run: |
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen --version
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build unsigned Release iOS app
+        working-directory: ios
+        run: |
+          xcodebuild -project HaneulDeck.xcodeproj \
+            -scheme HaneulDeck \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            build
+
+      - name: Package HaneulDeck.ipa
+        working-directory: ios
+        run: |
+          rm -rf Payload HaneulDeck.ipa
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/HaneulDeck.app Payload/
+          codesign --force --deep --sign - Payload/HaneulDeck.app
+          zip -qry HaneulDeck.ipa Payload
+          unzip -l HaneulDeck.ipa | grep "Payload/HaneulDeck.app/HaneulDeck"
+          ls -lh HaneulDeck.ipa
+
+      - name: Upload HaneulDeck.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HaneulDeck-iOS-IPA
+          path: ios/HaneulDeck.ipa
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows 11 (.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r windows/requirements.txt pyinstaller pytest
+
+      - name: Run protocol tests
+        shell: pwsh
+        run: pytest tests/ -v
+
+      - name: Build standalone HaneulDeck.exe
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --onefile --windowed `
+            --name "HaneulDeck" `
+            --icon "windows/assets/icon.ico" `
+            --add-data "windows/assets;assets" `
+            --paths "windows" `
+            --collect-all customtkinter `
+            --hidden-import pystray._win32 `
+            --hidden-import PIL._tkinter_finder `
+            --hidden-import comtypes `
+            --hidden-import comtypes.stream `
+            --hidden-import pycaw `
+            windows/main.py
+          if (-not (Test-Path "dist/HaneulDeck.exe")) {
+            throw "dist/HaneulDeck.exe was not generated"
+          }
+          Get-Item "dist/HaneulDeck.exe" | Format-List Name, Length
+
+      - name: Upload HaneulDeck.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HaneulDeck-Windows11-EXE
+          path: dist/HaneulDeck.exe
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release v1.0.0
+    needs: [build-ios, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download iOS IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: HaneulDeck-iOS-IPA
+          path: release_assets
+
+      - name: Download Windows EXE artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: HaneulDeck-Windows11-EXE
+          path: release_assets
+
+      - name: Verify release assets
+        run: ls -lh release_assets
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: "하늘덱 (Haneul Deck) v1.0.0"
+          body: |
+            ## 하늘덱 (Haneul Deck) v1.0.0
+
+            안 쓰는 **아이폰 XR**을 **Windows 11**용 애니메이션 스트림덱으로 바꾸는 앱입니다.
+            [하늘탭 (Haneul Tabs)](https://github.com/hairuhi/haneul-tabs)의 하늘/유리 디자인과 **네온 글로우** 테마를 실시간으로 전환할 수 있습니다.
+
+            ### 다운로드 파일
+            - **`HaneulDeck.exe`** — Windows 11 PC용 서버 + 비주얼 버튼 편집기 (단독 실행 파일)
+            - **`HaneulDeck.ipa`** — 아이폰 XR용 순수 SwiftUI 네이티브 앱 (Sideloadly / SideStore로 설치)
+
+            자세한 설치 및 연결 방법은 저장소의 `README.md`를 참고해 주세요.
+          files: |
+            release_assets/HaneulDeck.exe
+            release_assets/HaneulDeck.ipa

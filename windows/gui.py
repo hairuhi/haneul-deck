@@ -1,0 +1,1092 @@
+"""Dual-theme CustomTkinter visual editor & system tray app for Haneul Deck (하늘덱)."""
+
+from __future__ import annotations
+
+import ctypes
+import sys
+import threading
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, messagebox
+from typing import Any, Dict, List, Optional, Tuple
+
+import customtkinter as ctk
+import qrcode
+from PIL import Image, ImageDraw, ImageTk
+
+try:
+    import pystray  # type: ignore
+except ImportError:
+    pystray = None  # type: ignore
+
+from config_store import ConfigStore
+from engine import DeckEngine, IS_WINDOWS
+from presets import (
+    ACTION_TYPE_LABELS,
+    APP_DISPLAY_NAME,
+    DEFAULT_HTTP_PORT,
+    DEFAULT_UDP_PORT,
+    NEON_COLORS,
+    QUICK_PAYLOAD_PRESETS,
+    SF_SYMBOLS,
+    SKY_LABELS,
+    VALID_SKY_MODES,
+    resolve_sky_tone,
+)
+from server import HaneulDeckServer, get_all_lan_ips, get_primary_lan_ip
+
+STARTUP_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
+STARTUP_REG_NAME = "HaneulDeck"
+
+ACTION_LABEL_TO_KEY = {v: k for k, v in ACTION_TYPE_LABELS.items()}
+SKY_LABEL_TO_KEY = {v: k for k, v in SKY_LABELS.items()}
+
+
+def resource_path(rel_path: str) -> Path:
+    """Resolve asset paths safely both from source and inside a PyInstaller bundle."""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    candidate = base / rel_path
+    if candidate.exists():
+        return candidate
+    return Path(__file__).resolve().parent / rel_path
+
+
+def _hex_to_rgb(hex_color: str) -> Tuple[int, int, int]:
+    h = hex_color.lstrip("#")
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def _lerp_rgb(c1: Tuple[int, int, int], c2: Tuple[int, int, int], t: float) -> Tuple[int, int, int]:
+    return (
+        int(round(c1[0] + (c2[0] - c1[0]) * t)),
+        int(round(c1[1] + (c2[1] - c1[1]) * t)),
+        int(round(c1[2] + (c2[2] - c1[2]) * t)),
+    )
+
+
+def _render_sky_banner(sky_mode: str, width: int = 1280, height: int = 160) -> Image.Image:
+    """Render a soft horizontal sky gradient strip with subtle glow inspired by Haneul Tabs."""
+    tone = resolve_sky_tone(sky_mode)
+    top = _hex_to_rgb(tone["top"])
+    high = _hex_to_rgb(tone["high"])
+    mid = _hex_to_rgb(tone["mid"])
+    low = _hex_to_rgb(tone["low"])
+    glow = _hex_to_rgb(tone["glow"])
+    glow_amt = float(tone["glowAmount"])
+
+    img = Image.new("RGB", (width, height))
+    px = img.load()
+    for y in range(height):
+        v = y / max(1, height - 1)
+        if v < 0.36:
+            base = _lerp_rgb(top, high, v / 0.36)
+        elif v < 0.72:
+            base = _lerp_rgb(high, mid, (v - 0.36) / 0.36)
+        else:
+            base = _lerp_rgb(mid, low, (v - 0.72) / 0.28)
+        for x in range(0, width, 4):
+            u = x / max(1, width - 1)
+            dx = (u - 0.72) * 1.6
+            dy = (v - 1.05) * 1.3
+            g = glow_amt * (2.71828 ** (-(dx * dx + dy * dy) * 3.2))
+            rgb = _lerp_rgb(base, glow, max(0.0, min(1.0, g)))
+            for k in range(4):
+                if x + k < width:
+                    px[x + k, y] = rgb
+    return img
+
+
+def _is_startup_enabled() -> bool:
+    if not IS_WINDOWS:
+        return False
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, STARTUP_REG_PATH, 0, winreg.KEY_READ) as key:
+            winreg.QueryValueEx(key, STARTUP_REG_NAME)
+            return True
+    except Exception:
+        return False
+
+
+def _set_startup_enabled(enable: bool) -> bool:
+    if not IS_WINDOWS:
+        return False
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, STARTUP_REG_PATH, 0, winreg.KEY_SET_VALUE) as key:
+            if enable:
+                if getattr(sys, "frozen", False):
+                    cmd = f'"{sys.executable}"'
+                else:
+                    script = str(Path(__file__).resolve().parent / "main.py")
+                    cmd = f'"{sys.executable}" "{script}"'
+                winreg.SetValueEx(key, STARTUP_REG_NAME, 0, winreg.REG_SZ, cmd)
+            else:
+                try:
+                    winreg.DeleteValue(key, STARTUP_REG_NAME)
+                except FileNotFoundError:
+                    pass
+        return True
+    except Exception:
+        return False
+
+
+def _open_firewall_ports(http_port: int, udp_port: int) -> None:
+    if not IS_WINDOWS:
+        messagebox.showinfo("안내", "방화벽 자동 허용은 Windows 11에서만 동작합니다.")
+        return
+    cmds = (
+        f'netsh advfirewall firewall delete rule name="HaneulDeck TCP" >nul 2>&1 & '
+        f'netsh advfirewall firewall delete rule name="HaneulDeck UDP" >nul 2>&1 & '
+        f'netsh advfirewall firewall add rule name="HaneulDeck TCP" dir=in action=allow protocol=TCP localport={http_port} profile=private,public & '
+        f'netsh advfirewall firewall add rule name="HaneulDeck UDP" dir=in action=allow protocol=UDP localport={udp_port} profile=private,public'
+    )
+    try:
+        rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", f'/c "{cmds}"', None, 0)
+        if rc > 32:
+            messagebox.showinfo(
+                "방화벽 허용 요청됨",
+                f"관리자 권한 승인 창(UAC)에서 [예]를 눌러주세요.\nTCP {http_port}, UDP {udp_port} 포트가 허용됩니다.",
+            )
+        else:
+            messagebox.showwarning("취소됨", "방화벽 규칙 추가가 취소되었거나 실패했습니다.")
+    except Exception as exc:
+        messagebox.showerror("오류", f"방화벽 규칙 추가 실패: {exc}")
+
+
+def _theme_palette(theme: str, sky_mode: str) -> Dict[str, str]:
+    """Return UI surface colors matching Look.cs (Haneul Tabs) or Cyber Neon."""
+    if theme == "neon":
+        return {
+            "mode": "dark",
+            "bg": "#080B16",
+            "card": "#11172B",
+            "card_border": "#223055",
+            "bar": "#0E1428",
+            "field": "#19223E",
+            "hover": "#233058",
+            "ink": "#F3F5FC",
+            "ink_dim": "#9BA7C7",
+            "active": "#00F5D4",
+            "active_ink": "#070913",
+            "slot_bg": "#141C35",
+            "slot_border": "#273761",
+            "accent": "#00BBF9",
+            "danger": "#FF5C5C",
+            "danger_hover": "#E04848",
+        }
+
+    tone = resolve_sky_tone(sky_mode)
+    is_night = float(tone["night"]) > 0.5
+    if is_night:
+        return {
+            "mode": "dark",
+            "bg": tone["high"],
+            "card": "#252E54",
+            "card_border": "#3B4778",
+            "bar": "#2B355F",
+            "field": "#1C2444",
+            "hover": "#354170",
+            "ink": "#F3F5FC",
+            "ink_dim": "#B5BEDB",
+            "active": "#F3F5FC",
+            "active_ink": "#111A33",
+            "slot_bg": "#2F3966",
+            "slot_border": "#48568C",
+            "accent": "#4C9BEA",
+            "danger": "#E4574F",
+            "danger_hover": "#C94740",
+        }
+    return {
+        "mode": "light",
+        "bg": tone["mid"],
+        "card": "#ECF3FA",
+        "card_border": "#FFFFFF",
+        "bar": "#F3F8FC",
+        "field": "#FFFFFF",
+        "hover": "#DCEAF7",
+        "ink": "#111A33",
+        "ink_dim": "#4A5673",
+        "active": "#111A33",
+        "active_ink": "#FFFFFF",
+        "slot_bg": "#F7FBFF",
+        "slot_border": "#D2E1F0",
+        "accent": "#4C9BEA",
+        "danger": "#D9423F",
+        "danger_hover": "#BF3532",
+    }
+
+
+class HaneulDeckGUI:
+    """Main CustomTkinter application window with tray icon and live WebSocket sync."""
+
+    def __init__(
+        self,
+        store: ConfigStore,
+        engine: DeckEngine,
+        http_port: int = DEFAULT_HTTP_PORT,
+        udp_port: int = DEFAULT_UDP_PORT,
+    ) -> None:
+        self.store = store
+        self.engine = engine
+        self.config_data: Dict[str, Any] = self.store.get()
+        self.current_page_idx: int = 0
+        self.selected_slot: int = 0
+        self.client_count: int = 0
+        self.tray_icon: Any = None
+        self._quitting = False
+        self._tray_hint_shown = False
+        self._qr_window: Optional[ctk.CTkToplevel] = None
+        self._sky_bg_image: Optional[ctk.CTkImage] = None
+
+        ctk.set_default_color_theme("blue")
+        self.root = ctk.CTk()
+        self.root.title(f"{APP_DISPLAY_NAME} — Windows 11 컨트롤러")
+        self.root.geometry("1220x760")
+        self.root.minsize(1020, 660)
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close_window)
+
+        self._apply_window_icon()
+
+        self.server = HaneulDeckServer(
+            store=self.store,
+            engine=self.engine,
+            http_port=http_port,
+            udp_port=udp_port,
+            on_clients_changed=self._on_clients_changed_threadsafe,
+            on_theme_changed=self._on_theme_changed_threadsafe,
+            on_action_executed=self._on_action_executed_threadsafe,
+        )
+        self.server.start_background()
+
+        self._build_ui()
+        self._apply_theme_visuals()
+        self._refresh_page_tabs()
+        self._refresh_grid()
+        self._load_slot_into_inspector(self.selected_slot)
+        self._start_tray_icon()
+
+    def _apply_window_icon(self) -> None:
+        ico_path = resource_path("assets/icon.ico")
+        png_path = resource_path("assets/icon.png")
+        try:
+            if IS_WINDOWS and ico_path.exists():
+                self.root.iconbitmap(str(ico_path))
+            elif png_path.exists():
+                img = Image.open(png_path).resize((64, 64))
+                self._tk_icon = ImageTk.PhotoImage(img)
+                self.root.iconphoto(True, self._tk_icon)
+        except Exception:
+            pass
+
+    def _on_clients_changed_threadsafe(self, count: int) -> None:
+        self.client_count = count
+        if not self._quitting:
+            self.root.after(0, self._update_status_badge)
+
+    def _on_theme_changed_threadsafe(self, theme: str, haneul_sky: str) -> None:
+        self.config_data["theme"] = theme
+        self.config_data["haneulSky"] = haneul_sky
+        if not self._quitting:
+            self.root.after(0, self._apply_theme_visuals)
+
+    def _on_action_executed_threadsafe(self, message: str, ok: bool) -> None:
+        if not self._quitting:
+            prefix = "✓ 실행됨:" if ok else "⚠ 실패:"
+            self.root.after(0, lambda: self.toast_var.set(f"{prefix} {message}"))
+
+    def _build_ui(self) -> None:
+        self.root.grid_columnconfigure(0, weight=1)
+        self.root.grid_rowconfigure(2, weight=1)
+
+        # Decorative sky banner behind header for Haneul mode
+        self.sky_banner_label = ctk.CTkLabel(self.root, text="", height=108)
+        self.sky_banner_label.place(x=0, y=0, relwidth=1.0)
+
+        # ── Header Bar ──
+        self.header_frame = ctk.CTkFrame(self.root, corner_radius=20, border_width=1)
+        self.header_frame.grid(row=0, column=0, sticky="ew", padx=18, pady=(14, 8))
+        self.header_frame.grid_columnconfigure(1, weight=1)
+
+        title_box = ctk.CTkFrame(self.header_frame, fg_color="transparent")
+        title_box.grid(row=0, column=0, sticky="w", padx=16, pady=12)
+
+        self.title_label = ctk.CTkLabel(
+            title_box,
+            text="하늘덱",
+            font=ctk.CTkFont(family="Malgun Gothic", size=22, weight="bold"),
+        )
+        self.title_label.pack(side="left", padx=(0, 8))
+
+        self.status_badge = ctk.CTkLabel(
+            title_box,
+            text="",
+            font=ctk.CTkFont(family="Malgun Gothic", size=12),
+            corner_radius=12,
+            padx=10,
+            pady=4,
+        )
+        self.status_badge.pack(side="left")
+
+        # Theme controls (center)
+        theme_box = ctk.CTkFrame(self.header_frame, fg_color="transparent")
+        theme_box.grid(row=0, column=1, padx=8, pady=10)
+
+        self.theme_seg = ctk.CTkSegmentedButton(
+            theme_box,
+            values=["☁ 하늘탭 디자인", "⚡ 네온 글로우"],
+            command=self._on_theme_segment_changed,
+            corner_radius=14,
+            font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold"),
+        )
+        self.theme_seg.pack(side="left", padx=(0, 8))
+
+        self.sky_var = ctk.StringVar(value=SKY_LABELS.get(self.config_data.get("haneulSky", "auto"), "지금 시각에 맞춰"))
+        self.sky_menu = ctk.CTkOptionMenu(
+            theme_box,
+            values=[SKY_LABELS[k] for k in VALID_SKY_MODES],
+            variable=self.sky_var,
+            command=self._on_sky_changed,
+            width=138,
+            corner_radius=12,
+            font=ctk.CTkFont(family="Malgun Gothic", size=12),
+        )
+        self.sky_menu.pack(side="left")
+
+        # Action buttons (right)
+        btn_box = ctk.CTkFrame(self.header_frame, fg_color="transparent")
+        btn_box.grid(row=0, column=2, sticky="e", padx=14, pady=10)
+
+        self.qr_btn = ctk.CTkButton(
+            btn_box,
+            text="📱 아이폰 연결 QR",
+            command=self.show_qr_modal,
+            corner_radius=14,
+            width=138,
+            font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold"),
+        )
+        self.qr_btn.pack(side="left", padx=4)
+
+        self.startup_var = ctk.BooleanVar(value=_is_startup_enabled())
+        self.startup_chk = ctk.CTkCheckBox(
+            btn_box,
+            text="자동 시작",
+            variable=self.startup_var,
+            command=self._on_toggle_startup,
+            font=ctk.CTkFont(family="Malgun Gothic", size=12),
+            width=82,
+        )
+        self.startup_chk.pack(side="left", padx=6)
+
+        self.quit_btn = ctk.CTkButton(
+            btn_box,
+            text="종료",
+            command=self.quit_app,
+            corner_radius=14,
+            width=60,
+            font=ctk.CTkFont(family="Malgun Gothic", size=12),
+        )
+        self.quit_btn.pack(side="left", padx=(2, 0))
+
+        # ── Page Tabs & Grid Selector Bar ──
+        self.page_bar_frame = ctk.CTkFrame(self.root, corner_radius=18, border_width=1)
+        self.page_bar_frame.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 8))
+        self.page_bar_frame.grid_columnconfigure(0, weight=1)
+
+        self.page_tabs_box = ctk.CTkFrame(self.page_bar_frame, fg_color="transparent")
+        self.page_tabs_box.grid(row=0, column=0, sticky="w", padx=12, pady=8)
+
+        grid_box = ctk.CTkFrame(self.page_bar_frame, fg_color="transparent")
+        grid_box.grid(row=0, column=1, sticky="e", padx=12, pady=8)
+
+        self.grid_label = ctk.CTkLabel(
+            grid_box, text="배열:", font=ctk.CTkFont(family="Malgun Gothic", size=12)
+        )
+        self.grid_label.pack(side="left", padx=(0, 6))
+
+        cur_grid = f"{self.config_data.get('gridCols', 5)}×{self.config_data.get('gridRows', 3)}"
+        self.grid_var = ctk.StringVar(value=cur_grid if cur_grid in ("5×3", "4×3", "4×2") else "5×3")
+        self.grid_menu = ctk.CTkOptionMenu(
+            grid_box,
+            values=["5×3", "4×3", "4×2"],
+            variable=self.grid_var,
+            command=self._on_grid_changed,
+            width=82,
+            corner_radius=12,
+        )
+        self.grid_menu.pack(side="left", padx=(0, 8))
+
+        self.reset_btn = ctk.CTkButton(
+            grid_box,
+            text="기본값 복원",
+            command=self._on_reset_defaults,
+            width=92,
+            corner_radius=12,
+            font=ctk.CTkFont(family="Malgun Gothic", size=12),
+        )
+        self.reset_btn.pack(side="left")
+
+        # ── Main Content (Left: Button Grid, Right: Inspector) ──
+        content = ctk.CTkFrame(self.root, fg_color="transparent")
+        content.grid(row=2, column=0, sticky="nsew", padx=18, pady=(0, 10))
+        content.grid_columnconfigure(0, weight=3)
+        content.grid_columnconfigure(1, weight=2)
+        content.grid_rowconfigure(0, weight=1)
+
+        self.grid_card = ctk.CTkFrame(content, corner_radius=24, border_width=1)
+        self.grid_card.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        self.grid_card.grid_rowconfigure(1, weight=1)
+        self.grid_card.grid_columnconfigure(0, weight=1)
+
+        self.grid_header_label = ctk.CTkLabel(
+            self.grid_card,
+            text="편집할 버튼을 누르세요 (저장 즉시 아이폰 XR에 반영됩니다)",
+            font=ctk.CTkFont(family="Malgun Gothic", size=13, weight="bold"),
+        )
+        self.grid_header_label.grid(row=0, column=0, sticky="w", padx=20, pady=(16, 6))
+
+        self.grid_matrix = ctk.CTkFrame(self.grid_card, fg_color="transparent")
+        self.grid_matrix.grid(row=1, column=0, sticky="nsew", padx=16, pady=(4, 16))
+        self.slot_buttons: List[ctk.CTkButton] = []
+
+        # Inspector Panel
+        self.inspector_card = ctk.CTkScrollableFrame(content, corner_radius=24, border_width=1)
+        self.inspector_card.grid(row=0, column=1, sticky="nsew")
+        self.inspector_card.grid_columnconfigure(0, weight=1)
+
+        self.insp_title = ctk.CTkLabel(
+            self.inspector_card,
+            text="버튼 편집",
+            font=ctk.CTkFont(family="Malgun Gothic", size=16, weight="bold"),
+        )
+        self.insp_title.grid(row=0, column=0, sticky="w", padx=16, pady=(10, 8))
+
+        self.lbl_name_caption = self._add_caption("버튼 이름", 1)
+        self.entry_label = ctk.CTkEntry(self.inspector_card, corner_radius=12, height=34)
+        self.entry_label.grid(row=2, column=0, sticky="ew", padx=16, pady=(0, 8))
+
+        self.lbl_sub_caption = self._add_caption("보조 설명", 3)
+        self.entry_subtitle = ctk.CTkEntry(self.inspector_card, corner_radius=12, height=34)
+        self.entry_subtitle.grid(row=4, column=0, sticky="ew", padx=16, pady=(0, 8))
+
+        self.lbl_icon_caption = self._add_caption("SF Symbol 아이콘 (iPhone XR)", 5)
+        self.symbol_var = ctk.StringVar(value=SF_SYMBOLS[0])
+        self.symbol_menu = ctk.CTkOptionMenu(
+            self.inspector_card, values=SF_SYMBOLS, variable=self.symbol_var, corner_radius=12, height=34
+        )
+        self.symbol_menu.grid(row=6, column=0, sticky="ew", padx=16, pady=(0, 8))
+
+        self.lbl_color_caption = self._add_caption("강조 / 네온 색상", 7)
+        self.selected_color = NEON_COLORS[0][1]
+        self.swatch_frame = ctk.CTkFrame(self.inspector_card, fg_color="transparent")
+        self.swatch_frame.grid(row=8, column=0, sticky="w", padx=16, pady=(0, 8))
+        self.swatch_buttons: Dict[str, ctk.CTkButton] = {}
+        for _, hex_col in NEON_COLORS:
+            b = ctk.CTkButton(
+                self.swatch_frame,
+                text="",
+                width=28,
+                height=28,
+                corner_radius=14,
+                fg_color=hex_col,
+                hover_color=hex_col,
+                border_width=2,
+                command=lambda c=hex_col: self._pick_color(c),
+            )
+            b.pack(side="left", padx=3)
+            self.swatch_buttons[hex_col] = b
+
+        self.lbl_type_caption = self._add_caption("동작 유형", 9)
+        self.action_type_var = ctk.StringVar(value=ACTION_TYPE_LABELS["hotkey"])
+        self.action_type_menu = ctk.CTkOptionMenu(
+            self.inspector_card,
+            values=list(ACTION_TYPE_LABELS.values()),
+            variable=self.action_type_var,
+            corner_radius=12,
+            height=34,
+        )
+        self.action_type_menu.grid(row=10, column=0, sticky="ew", padx=16, pady=(0, 8))
+
+        self.lbl_payload_caption = self._add_caption("실행 값 (예: win+shift+s, play_pause, https://...)", 11)
+        payload_row = ctk.CTkFrame(self.inspector_card, fg_color="transparent")
+        payload_row.grid(row=12, column=0, sticky="ew", padx=16, pady=(0, 6))
+        payload_row.grid_columnconfigure(0, weight=1)
+        self.entry_payload = ctk.CTkEntry(payload_row, corner_radius=12, height=34)
+        self.entry_payload.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        self.browse_btn = ctk.CTkButton(
+            payload_row, text="파일 찾기", width=74, height=34, corner_radius=12, command=self._browse_payload
+        )
+        self.browse_btn.grid(row=0, column=1)
+
+        preset_names = ["빠른 프리셋 선택..."] + [p[0] for p in QUICK_PAYLOAD_PRESETS]
+        self.quick_var = ctk.StringVar(value=preset_names[0])
+        self.quick_menu = ctk.CTkOptionMenu(
+            self.inspector_card,
+            values=preset_names,
+            variable=self.quick_var,
+            command=self._apply_quick_preset,
+            corner_radius=12,
+            height=30,
+        )
+        self.quick_menu.grid(row=13, column=0, sticky="ew", padx=16, pady=(0, 10))
+
+        self.toggle_var = ctk.BooleanVar(value=False)
+        self.toggle_switch = ctk.CTkSwitch(
+            self.inspector_card,
+            text="토글 상태 버튼 (켜짐/꺼짐 표시 유지)",
+            variable=self.toggle_var,
+            font=ctk.CTkFont(family="Malgun Gothic", size=12),
+        )
+        self.toggle_switch.grid(row=14, column=0, sticky="w", padx=16, pady=(0, 14))
+
+        self.save_btn = ctk.CTkButton(
+            self.inspector_card,
+            text="💾 저장 및 아이폰 즉시 반영",
+            command=self._save_selected_button,
+            height=40,
+            corner_radius=14,
+            font=ctk.CTkFont(family="Malgun Gothic", size=13, weight="bold"),
+        )
+        self.save_btn.grid(row=15, column=0, sticky="ew", padx=16, pady=(0, 6))
+
+        sub_btns = ctk.CTkFrame(self.inspector_card, fg_color="transparent")
+        sub_btns.grid(row=16, column=0, sticky="ew", padx=16, pady=(0, 12))
+        sub_btns.grid_columnconfigure((0, 1), weight=1)
+
+        self.test_btn = ctk.CTkButton(
+            sub_btns, text="▶ PC에서 테스트", command=self._test_selected_button, height=34, corner_radius=12
+        )
+        self.test_btn.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+
+        self.clear_btn = ctk.CTkButton(
+            sub_btns, text="🗑 슬롯 비우기", command=self._clear_selected_button, height=34, corner_radius=12
+        )
+        self.clear_btn.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+
+        # Status Footer Toast
+        self.toast_var = ctk.StringVar(value=f"서버 준비 완료 — iPhone XR과 같은 Wi-Fi에서 QR 코드를 스캔하세요.")
+        self.toast_label = ctk.CTkLabel(
+            self.root,
+            textvariable=self.toast_var,
+            font=ctk.CTkFont(family="Malgun Gothic", size=12),
+            anchor="w",
+        )
+        self.toast_label.grid(row=3, column=0, sticky="ew", padx=24, pady=(0, 10))
+
+    def _add_caption(self, text: str, row: int) -> ctk.CTkLabel:
+        lbl = ctk.CTkLabel(
+            self.inspector_card, text=text, font=ctk.CTkFont(family="Malgun Gothic", size=12)
+        )
+        lbl.grid(row=row, column=0, sticky="w", padx=16, pady=(2, 2))
+        return lbl
+
+    def _apply_theme_visuals(self) -> None:
+        theme = self.config_data.get("theme", "haneul")
+        sky_mode = self.config_data.get("haneulSky", "auto")
+        pal = _theme_palette(theme, sky_mode)
+
+        ctk.set_appearance_mode(pal["mode"])
+        self.root.configure(fg_color=pal["bg"])
+
+        if theme == "haneul":
+            img = _render_sky_banner(sky_mode)
+            self._sky_bg_image = ctk.CTkImage(light_image=img, dark_image=img, size=(1600, 120))
+            self.sky_banner_label.configure(image=self._sky_bg_image)
+            self.sky_banner_label.lower()
+            self.theme_seg.set("☁ 하늘탭 디자인")
+            self.sky_menu.configure(state="normal")
+        else:
+            self.sky_banner_label.configure(image=None)
+            self.sky_banner_label.configure(fg_color=pal["bg"])
+            self.theme_seg.set("⚡ 네온 글로우")
+            self.sky_menu.configure(state="disabled")
+
+        self.sky_var.set(SKY_LABELS.get(sky_mode, "지금 시각에 맞춰"))
+
+        for frame in (self.header_frame, self.page_bar_frame, self.grid_card, self.inspector_card):
+            frame.configure(fg_color=pal["card"], border_color=pal["card_border"])
+
+        self.title_label.configure(text_color=pal["ink"])
+        self.grid_label.configure(text_color=pal["ink_dim"])
+        self.grid_header_label.configure(text_color=pal["ink"])
+        self.insp_title.configure(text_color=pal["ink"])
+        self.toast_label.configure(text_color=pal["ink_dim"])
+        self.startup_chk.configure(text_color=pal["ink"], fg_color=pal["active"])
+        self.toggle_switch.configure(text_color=pal["ink"], progress_color=pal["active"])
+
+        for cap in (
+            self.lbl_name_caption,
+            self.lbl_sub_caption,
+            self.lbl_icon_caption,
+            self.lbl_color_caption,
+            self.lbl_type_caption,
+            self.lbl_payload_caption,
+        ):
+            cap.configure(text_color=pal["ink_dim"])
+
+        for entry in (self.entry_label, self.entry_subtitle, self.entry_payload):
+            entry.configure(fg_color=pal["field"], text_color=pal["ink"], border_color=pal["card_border"])
+
+        for menu in (self.sky_menu, self.grid_menu, self.symbol_menu, self.action_type_menu, self.quick_menu):
+            menu.configure(
+                fg_color=pal["field"],
+                button_color=pal["hover"],
+                button_hover_color=pal["accent"],
+                text_color=pal["ink"],
+            )
+
+        self.theme_seg.configure(
+            fg_color=pal["hover"],
+            selected_color=pal["active"],
+            selected_hover_color=pal["active"],
+            unselected_color=pal["hover"],
+            unselected_hover_color=pal["field"],
+            text_color=pal["ink"],
+        )
+
+        self.qr_btn.configure(fg_color=pal["active"], text_color=pal["active_ink"], hover_color=pal["accent"])
+        self.save_btn.configure(fg_color=pal["active"], text_color=pal["active_ink"], hover_color=pal["accent"])
+        self.browse_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
+        self.test_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
+        self.reset_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
+        self.clear_btn.configure(fg_color=pal["danger"], text_color="#FFFFFF", hover_color=pal["danger_hover"])
+        self.quit_btn.configure(fg_color=pal["danger"], text_color="#FFFFFF", hover_color=pal["danger_hover"])
+
+        self._update_status_badge()
+        self._refresh_page_tabs()
+        self._refresh_grid()
+        self._refresh_color_swatches()
+
+    def _update_status_badge(self) -> None:
+        theme = self.config_data.get("theme", "haneul")
+        sky_mode = self.config_data.get("haneulSky", "auto")
+        pal = _theme_palette(theme, sky_mode)
+        ip = get_primary_lan_ip()
+        dot = "🟢" if self.client_count > 0 else "🔵"
+        txt = f"{dot} {ip}:{self.server.bound_port}  •  연결된 iPhone {self.client_count}대"
+        self.status_badge.configure(text=txt, fg_color=pal["hover"], text_color=pal["ink"])
+
+    def _refresh_page_tabs(self) -> None:
+        for child in self.page_tabs_box.winfo_children():
+            child.destroy()
+        pal = _theme_palette(self.config_data.get("theme", "haneul"), self.config_data.get("haneulSky", "auto"))
+        pages = self.config_data.get("pages", [])
+        for idx, page in enumerate(pages):
+            selected = idx == self.current_page_idx
+            btn = ctk.CTkButton(
+                self.page_tabs_box,
+                text=page.get("title", f"페이지 {idx + 1}"),
+                corner_radius=16,
+                height=34,
+                width=124,
+                fg_color=pal["active"] if selected else pal["hover"],
+                text_color=pal["active_ink"] if selected else pal["ink"],
+                hover_color=pal["active"] if selected else pal["field"],
+                font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold" if selected else "normal"),
+                command=lambda i=idx: self._switch_page(i),
+            )
+            btn.pack(side="left", padx=4)
+
+    def _switch_page(self, idx: int) -> None:
+        self.current_page_idx = idx
+        self.selected_slot = 0
+        self._refresh_page_tabs()
+        self._refresh_grid()
+        self._load_slot_into_inspector(self.selected_slot)
+
+    def _get_button_at(self, page: Dict[str, Any], slot: int) -> Optional[Dict[str, Any]]:
+        for btn in page.get("buttons", []):
+            if int(btn.get("slot", -1)) == slot:
+                return btn
+        return None
+
+    def _refresh_grid(self) -> None:
+        for child in self.grid_matrix.winfo_children():
+            child.destroy()
+        self.slot_buttons.clear()
+
+        theme = self.config_data.get("theme", "haneul")
+        sky_mode = self.config_data.get("haneulSky", "auto")
+        pal = _theme_palette(theme, sky_mode)
+
+        cols = int(self.config_data.get("gridCols", 5))
+        rows = int(self.config_data.get("gridRows", 3))
+        for c in range(cols):
+            self.grid_matrix.grid_columnconfigure(c, weight=1, uniform="col")
+        for r in range(rows):
+            self.grid_matrix.grid_rowconfigure(r, weight=1, uniform="row")
+
+        pages = self.config_data.get("pages", [])
+        if not pages:
+            return
+        page = pages[min(self.current_page_idx, len(pages) - 1)]
+
+        for slot in range(cols * rows):
+            r, c = divmod(slot, cols)
+            btn_data = self._get_button_at(page, slot)
+            is_sel = slot == self.selected_slot
+            if btn_data:
+                label = btn_data.get("label", "버튼")
+                sub = btn_data.get("subtitle", "")
+                neon = btn_data.get("neonColor", "#4C9BEA")
+                text = f"{label}\n{sub}" if sub else label
+                if theme == "haneul":
+                    fg = pal["active"] if is_sel else pal["slot_bg"]
+                    tc = pal["active_ink"] if is_sel else pal["ink"]
+                    bc = neon if is_sel else pal["slot_border"]
+                else:
+                    fg = "#1D284C" if is_sel else pal["slot_bg"]
+                    tc = "#FFFFFF"
+                    bc = neon
+            else:
+                text = f"+ 슬롯 {slot + 1}"
+                fg = pal["hover"] if is_sel else pal["slot_bg"]
+                tc = pal["ink_dim"]
+                bc = pal["accent"] if is_sel else pal["slot_border"]
+
+            cell = ctk.CTkButton(
+                self.grid_matrix,
+                text=text,
+                corner_radius=18,
+                fg_color=fg,
+                hover_color=pal["hover"],
+                text_color=tc,
+                border_width=2 if (is_sel or theme == "neon") else 1,
+                border_color=bc,
+                font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold" if btn_data else "normal"),
+                command=lambda s=slot: self._select_slot(s),
+            )
+            cell.grid(row=r, column=c, sticky="nsew", padx=5, pady=5)
+            self.slot_buttons.append(cell)
+
+    def _select_slot(self, slot: int) -> None:
+        self.selected_slot = slot
+        self._refresh_grid()
+        self._load_slot_into_inspector(slot)
+
+    def _load_slot_into_inspector(self, slot: int) -> None:
+        pages = self.config_data.get("pages", [])
+        if not pages:
+            return
+        page = pages[min(self.current_page_idx, len(pages) - 1)]
+        btn = self._get_button_at(page, slot)
+        self.insp_title.configure(text=f"슬롯 {slot + 1} 편집 — {page.get('title', '')}")
+
+        self.entry_label.delete(0, tk.END)
+        self.entry_subtitle.delete(0, tk.END)
+        self.entry_payload.delete(0, tk.END)
+
+        if btn:
+            self.entry_label.insert(0, btn.get("label", ""))
+            self.entry_subtitle.insert(0, btn.get("subtitle", ""))
+            self.entry_payload.insert(0, btn.get("payload", ""))
+            sym = btn.get("sfSymbol", "sparkles")
+            self.symbol_var.set(sym if sym in SF_SYMBOLS else SF_SYMBOLS[0])
+            self.selected_color = btn.get("neonColor", NEON_COLORS[0][1])
+            atype = btn.get("actionType", "hotkey")
+            self.action_type_var.set(ACTION_TYPE_LABELS.get(atype, ACTION_TYPE_LABELS["hotkey"]))
+            self.toggle_var.set(bool(btn.get("isToggle", False)))
+        else:
+            self.symbol_var.set("sparkles")
+            self.selected_color = "#4C9BEA"
+            self.action_type_var.set(ACTION_TYPE_LABELS["hotkey"])
+            self.toggle_var.set(False)
+
+        self._refresh_color_swatches()
+
+    def _pick_color(self, hex_col: str) -> None:
+        self.selected_color = hex_col
+        self._refresh_color_swatches()
+
+    def _refresh_color_swatches(self) -> None:
+        pal = _theme_palette(self.config_data.get("theme", "haneul"), self.config_data.get("haneulSky", "auto"))
+        for hex_col, b in self.swatch_buttons.items():
+            is_active = hex_col.upper() == self.selected_color.upper()
+            b.configure(border_color=pal["ink"] if is_active else pal["card"], border_width=3 if is_active else 1)
+
+    def _browse_payload(self) -> None:
+        atype = ACTION_LABEL_TO_KEY.get(self.action_type_var.get(), "app")
+        if atype == "folder":
+            path = filedialog.askdirectory(title="열 폴더 선택")
+        else:
+            path = filedialog.askopenfilename(title="실행할 프로그램/파일 선택")
+        if path:
+            self.entry_payload.delete(0, tk.END)
+            self.entry_payload.insert(0, path)
+            if not self.entry_label.get().strip():
+                self.entry_label.insert(0, Path(path).stem)
+
+    def _apply_quick_preset(self, label: str) -> None:
+        for name, atype, payload in QUICK_PAYLOAD_PRESETS:
+            if name == label:
+                self.action_type_var.set(ACTION_TYPE_LABELS.get(atype, ACTION_TYPE_LABELS["hotkey"]))
+                self.entry_payload.delete(0, tk.END)
+                self.entry_payload.insert(0, payload)
+                if not self.entry_label.get().strip():
+                    self.entry_label.insert(0, name)
+                break
+        self.quick_var.set("빠른 프리셋 선택...")
+
+    def _save_selected_button(self) -> None:
+        pages = self.config_data.get("pages", [])
+        if not pages:
+            return
+        page = pages[min(self.current_page_idx, len(pages) - 1)]
+        label = self.entry_label.get().strip() or "버튼"
+        subtitle = self.entry_subtitle.get().strip()
+        payload = self.entry_payload.get().strip()
+        atype = ACTION_LABEL_TO_KEY.get(self.action_type_var.get(), "hotkey")
+        sf_symbol = self.symbol_var.get().strip() or "sparkles"
+        is_toggle = bool(self.toggle_var.get())
+
+        existing = self._get_button_at(page, self.selected_slot)
+        btn_id = existing["id"] if existing else f"{page['id']}_slot_{self.selected_slot}"
+        new_btn = {
+            "id": btn_id,
+            "slot": self.selected_slot,
+            "label": label,
+            "subtitle": subtitle,
+            "sfSymbol": sf_symbol,
+            "neonColor": self.selected_color,
+            "actionType": atype,
+            "payload": payload,
+            "isToggle": is_toggle,
+        }
+        buttons = [b for b in page.get("buttons", []) if int(b.get("slot", -1)) != self.selected_slot]
+        buttons.append(new_btn)
+        buttons.sort(key=lambda b: int(b.get("slot", 0)))
+        page["buttons"] = buttons
+
+        self.config_data = self.store.save(self.config_data)
+        self.server.broadcast_deck_sync()
+        self._refresh_grid()
+        self.toast_var.set(f"✓ '{label}' 저장 완료 — 연결된 아이폰 XR에 즉시 반영했습니다.")
+
+    def _test_selected_button(self) -> None:
+        payload = self.entry_payload.get().strip()
+        if not payload:
+            messagebox.showwarning("입력 확인", "실행 값을 먼저 입력해 주세요.")
+            return
+        btn = {
+            "id": f"test_{self.selected_slot}",
+            "label": self.entry_label.get().strip() or "테스트",
+            "actionType": ACTION_LABEL_TO_KEY.get(self.action_type_var.get(), "hotkey"),
+            "payload": payload,
+            "isToggle": bool(self.toggle_var.get()),
+        }
+        ok, _, msg = self.engine.execute_button(btn)
+        self.toast_var.set(f"{'✓ 테스트 성공:' if ok else '⚠ 테스트 실패:'} {msg}")
+
+    def _clear_selected_button(self) -> None:
+        pages = self.config_data.get("pages", [])
+        if not pages:
+            return
+        page = pages[min(self.current_page_idx, len(pages) - 1)]
+        page["buttons"] = [b for b in page.get("buttons", []) if int(b.get("slot", -1)) != self.selected_slot]
+        self.config_data = self.store.save(self.config_data)
+        self.server.broadcast_deck_sync()
+        self._refresh_grid()
+        self._load_slot_into_inspector(self.selected_slot)
+        self.toast_var.set(f"슬롯 {self.selected_slot + 1}을 비웠습니다.")
+
+    def _on_theme_segment_changed(self, value: str) -> None:
+        theme = "haneul" if "하늘" in value else "neon"
+        sky = self.config_data.get("haneulSky", "auto")
+        theme, sky = self.store.update_theme(theme=theme, haneul_sky=sky)
+        self.config_data["theme"] = theme
+        self.config_data["haneulSky"] = sky
+        self._apply_theme_visuals()
+        self.server.broadcast_theme_sync(theme, sky)
+        self.toast_var.set(
+            "☁ 하늘탭 디자인으로 전환했습니다." if theme == "haneul" else "⚡ 네온 글로우 디자인으로 전환했습니다."
+        )
+
+    def _on_sky_changed(self, label: str) -> None:
+        sky = SKY_LABEL_TO_KEY.get(label, "auto")
+        theme, sky = self.store.update_theme(theme="haneul", haneul_sky=sky)
+        self.config_data["theme"] = theme
+        self.config_data["haneulSky"] = sky
+        self._apply_theme_visuals()
+        self.server.broadcast_theme_sync(theme, sky)
+        self.toast_var.set(f"하늘 모드를 '{label}'(으)로 변경했습니다.")
+
+    def _on_grid_changed(self, value: str) -> None:
+        parts = value.split("×")
+        if len(parts) != 2:
+            return
+        self.config_data["gridCols"] = int(parts[0])
+        self.config_data["gridRows"] = int(parts[1])
+        self.selected_slot = 0
+        self.config_data = self.store.save(self.config_data)
+        self.server.broadcast_deck_sync()
+        self._refresh_grid()
+        self._load_slot_into_inspector(0)
+        self.toast_var.set(f"버튼 배열을 {value}(으)로 변경했습니다.")
+
+    def _on_reset_defaults(self) -> None:
+        if not messagebox.askyesno("기본값 복원", "모든 페이지와 버튼을 하늘덱 기본 프리셋으로 되돌릴까요?"):
+            return
+        self.config_data = self.store.reset_to_defaults()
+        self.current_page_idx = 0
+        self.selected_slot = 0
+        self.server.broadcast_deck_sync()
+        self._apply_theme_visuals()
+        self._load_slot_into_inspector(0)
+        self.toast_var.set("기본 프리셋으로 복원하고 아이폰에 반영했습니다.")
+
+    def _on_toggle_startup(self) -> None:
+        want = bool(self.startup_var.get())
+        if not IS_WINDOWS:
+            self.toast_var.set("자동 시작 설정은 Windows 11에서 동작합니다.")
+            return
+        ok = _set_startup_enabled(want)
+        if ok:
+            self.toast_var.set("Windows 시작 시 자동 실행을 켰습니다." if want else "자동 실행을 껐습니다.")
+        else:
+            self.startup_var.set(not want)
+            self.toast_var.set("자동 시작 레지스트리 설정에 실패했습니다.")
+
+    def show_qr_modal(self) -> None:
+        self.root.deiconify()
+        self.root.lift()
+        if self._qr_window and self._qr_window.winfo_exists():
+            self._qr_window.focus()
+            return
+
+        pal = _theme_palette(self.config_data.get("theme", "haneul"), self.config_data.get("haneulSky", "auto"))
+        win = ctk.CTkToplevel(self.root)
+        win.title("하늘덱 — 아이폰 XR 연결 QR")
+        win.geometry("430x560")
+        win.resizable(False, False)
+        win.configure(fg_color=pal["card"])
+        win.attributes("-topmost", True)
+        self._qr_window = win
+
+        ips = get_all_lan_ips()
+        primary_ip = ips[0]
+        uri = self.server.pairing_uri(primary_ip)
+
+        ctk.CTkLabel(
+            win,
+            text="아이폰 XR로 QR 코드를 스캔하세요",
+            font=ctk.CTkFont(family="Malgun Gothic", size=17, weight="bold"),
+            text_color=pal["ink"],
+        ).pack(pady=(22, 6))
+
+        ctk.CTkLabel(
+            win,
+            text="PC와 아이폰 XR이 같은 Wi-Fi 공유기에 연결되어 있어야 합니다.",
+            font=ctk.CTkFont(family="Malgun Gothic", size=12),
+            text_color=pal["ink_dim"],
+        ).pack(pady=(0, 14))
+
+        qr = qrcode.QRCode(border=2, box_size=8)
+        qr.add_data(uri)
+        qr.make(fit=True)
+        qr_img = qr.make_image(fill_color="#111A33", back_color="#FFFFFF").convert("RGB")
+        self._qr_ctk_img = ctk.CTkImage(light_image=qr_img, dark_image=qr_img, size=(240, 240))
+
+        qr_holder = ctk.CTkFrame(win, fg_color="#FFFFFF", corner_radius=20)
+        qr_holder.pack(pady=6)
+        ctk.CTkLabel(qr_holder, text="", image=self._qr_ctk_img).pack(padx=12, pady=12)
+
+        ip_text = "\n".join(f"• {ip}:{self.server.bound_port}" for ip in ips)
+        ctk.CTkLabel(
+            win,
+            text=f"직접 입력용 주소:\n{ip_text}",
+            font=ctk.CTkFont(family="Malgun Gothic", size=12),
+            text_color=pal["ink"],
+        ).pack(pady=(12, 6))
+
+        ctk.CTkLabel(
+            win,
+            text=uri,
+            font=ctk.CTkFont(size=11),
+            text_color=pal["ink_dim"],
+        ).pack(pady=(0, 14))
+
+        ctk.CTkButton(
+            win,
+            text=f"🛡 방화벽 포트({self.server.bound_port}/{self.server.udp_port}) 자동 허용",
+            command=lambda: _open_firewall_ports(self.server.bound_port, self.server.udp_port),
+            corner_radius=14,
+            height=38,
+            fg_color=pal["active"],
+            text_color=pal["active_ink"],
+        ).pack(pady=(0, 8), padx=32, fill="x")
+
+        ctk.CTkButton(
+            win,
+            text="닫기",
+            command=win.destroy,
+            corner_radius=14,
+            height=34,
+            fg_color=pal["hover"],
+            text_color=pal["ink"],
+        ).pack(pady=(0, 14), padx=32, fill="x")
+
+    def _create_tray_image(self) -> Image.Image:
+        png_path = resource_path("assets/icon.png")
+        if png_path.exists():
+            return Image.open(png_path).convert("RGBA").resize((64, 64))
+        img = Image.new("RGBA", (64, 64), (47, 120, 196, 255))
+        draw = ImageDraw.Draw(img)
+        draw.rounded_rectangle((10, 10, 54, 54), radius=14, fill=(255, 255, 255, 220))
+        return img
+
+    def _start_tray_icon(self) -> None:
+        if pystray is None:
+            return
+        try:
+            menu = pystray.Menu(
+                pystray.MenuItem("하늘덱 열기", lambda _i, _m: self.root.after(0, self._restore_window), default=True),
+                pystray.MenuItem("연결 QR 코드 보기", lambda _i, _m: self.root.after(0, self.show_qr_modal)),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("완전 종료", lambda _i, _m: self.root.after(0, self.quit_app)),
+            )
+            self.tray_icon = pystray.Icon("HaneulDeck", self._create_tray_image(), APP_DISPLAY_NAME, menu)
+            threading.Thread(target=self.tray_icon.run, daemon=True).start()
+        except Exception:
+            self.tray_icon = None
+
+    def _restore_window(self) -> None:
+        self.root.deiconify()
+        self.root.state("normal")
+        self.root.lift()
+        self.root.focus_force()
+
+    def _on_close_window(self) -> None:
+        if self.tray_icon is not None:
+            self.root.withdraw()
+            if not self._tray_hint_shown:
+                self._tray_hint_shown = True
+                try:
+                    self.tray_icon.notify(
+                        "시스템 트레이에서 계속 실행 중입니다. 완전히 끄려면 트레이 아이콘을 우클릭하세요.",
+                        APP_DISPLAY_NAME,
+                    )
+                except Exception:
+                    pass
+        else:
+            self.quit_app()
+
+    def quit_app(self) -> None:
+        self._quitting = True
+        try:
+            self.server.stop()
+        except Exception:
+            pass
+        if self.tray_icon is not None:
+            try:
+                self.tray_icon.stop()
+            except Exception:
+                pass
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
+
+    def run(self) -> None:
+        self.root.mainloop()
