@@ -100,8 +100,9 @@ SVGS: Dict[str, str] = {
 
 def render_pwa_html() -> str:
     """Return the complete standalone zero-expiry iOS web app HTML."""
+    from presets import APP_VERSION
     svgs_json = json.dumps(SVGS, ensure_ascii=False)
-    return _HTML_TEMPLATE.replace("__SVGS_JSON__", svgs_json)
+    return _HTML_TEMPLATE.replace("__SVGS_JSON__", svgs_json).replace("__APP_VERSION__", APP_VERSION)
 
 
 _HTML_TEMPLATE = r"""<!DOCTYPE html>
@@ -1052,6 +1053,11 @@ body.dash-mode #dash-view { display: grid; }
       <button class="city-chip" data-city="busan" type="button">부산</button>
       <button class="city-chip" data-city="fukuoka" type="button">후쿠오카</button>
     </div>
+    <div class="settings-sec" id="ver-status-lbl">버전 정보 · 현재 v__APP_VERSION__</div>
+    <div class="layout-grid">
+      <button class="layout-chip" id="check-ver-btn" type="button">🔍 최신 버전 확인</button>
+      <button class="layout-chip" id="reload-ui-btn" type="button">🔄 화면 새로고침</button>
+    </div>
   </div>
 </div>
 
@@ -1766,6 +1772,34 @@ body.dash-mode #dash-view { display: grid; }
     });
   });
 
+  const CLIENT_VERSION = "__APP_VERSION__";
+  const verStatusLbl = document.getElementById("ver-status-lbl");
+  document.getElementById("reload-ui-btn").addEventListener("click", () => {
+    triggerHaptic();
+    location.reload();
+  });
+  document.getElementById("check-ver-btn").addEventListener("click", async () => {
+    triggerHaptic();
+    verStatusLbl.textContent = `🔍 확인 중... (현재 v${CLIENT_VERSION})`;
+    try {
+      const resp = await fetch("/api/update-check");
+      const info = await resp.json();
+      if (!info.ok) {
+        verStatusLbl.textContent = `⚠ 확인 실패 (현재 v${CLIENT_VERSION})`;
+        return;
+      }
+      if (info.has_update) {
+        verStatusLbl.textContent = `🎉 새 버전 v${info.latest} 있음! (PC에서 업데이트)`;
+        showToast(`새 버전 v${info.latest}이 있습니다`);
+      } else {
+        verStatusLbl.textContent = `✅ 지금이 최신 버전입니다! (v${CLIENT_VERSION})`;
+        showToast(`최신 버전입니다 (v${CLIENT_VERSION})`);
+      }
+    } catch (_) {
+      verStatusLbl.textContent = `⚠ 버전 확인 실패 (현재 v${CLIENT_VERSION})`;
+    }
+  });
+
   function positionPillIndicator() {
     const tabs = pillbar.querySelectorAll(".page-tab");
     const activeTab = tabs[state.pageIndex];
@@ -1841,6 +1875,10 @@ body.dash-mode #dash-view { display: grid; }
       try { data = JSON.parse(ev.data); } catch (_) { return; }
 
       if (data.type === "deck_sync") {
+        if (data.version && data.version !== CLIENT_VERSION) {
+          location.reload();
+          return;
+        }
         state.serverName = data.serverName || "하늘덱 PC";
         setConnStatus("connected", state.serverName);
         dashPcName.textContent = `💻 ${state.serverName}`;

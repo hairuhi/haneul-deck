@@ -138,6 +138,7 @@ class HaneulDeckServer:
         cfg = self.store.get()
         return {
             "type": "deck_sync",
+            "version": APP_VERSION,
             "serverName": self.server_name,
             "theme": cfg.get("theme", "haneul"),
             "haneulSky": cfg.get("haneulSky", "auto"),
@@ -162,6 +163,7 @@ class HaneulDeckServer:
         app.router.add_get("/favicon.ico", self._handle_icon)
         app.router.add_get("/api/info", self._handle_info)
         app.router.add_get("/api/weather", self._handle_weather)
+        app.router.add_get("/api/update-check", self._handle_update_check)
         app.router.add_get("/ws", self._handle_ws)
         return app
 
@@ -190,6 +192,14 @@ class HaneulDeckServer:
         city = request.query.get("city", "auto")
         data = await asyncio.to_thread(weather.get_weather, city)
         return web.json_response(data)
+
+    async def _handle_update_check(self, _request: web.Request) -> web.Response:
+        import updater
+        try:
+            info = await asyncio.to_thread(updater.check_for_update, APP_VERSION)
+            return web.json_response({"ok": True, **info})
+        except Exception as exc:
+            return web.json_response({"ok": False, "current": APP_VERSION, "error": str(exc)})
 
     async def _handle_ws(self, request: web.Request) -> web.WebSocketResponse:
         ws = web.WebSocketResponse(heartbeat=25.0)
