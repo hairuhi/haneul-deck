@@ -442,23 +442,43 @@ body.theme-neon .theme-btn { background: var(--page-accent); color: #070913; }
   max-height: var(--sq-size, 100%);
   aspect-ratio: 1 / 1;
   border-radius: 22px;
-  gap: 7px;
+  gap: 8px;
   padding: 10px;
 }
 .deck-page.layout-large .key-icon-wrap {
-  width: 52px;
-  height: 52px;
+  width: calc(60px * var(--ui-scale, 1));
+  height: calc(60px * var(--ui-scale, 1));
 }
 .deck-page.layout-large .key-icon-wrap svg {
-  width: 30px;
-  height: 30px;
+  width: calc(36px * var(--ui-scale, 1));
+  height: calc(36px * var(--ui-scale, 1));
 }
 .deck-page.layout-large .key-label {
-  font-size: 13.5px;
+  font-size: calc(15.5px * var(--ui-scale, 1));
 }
 .deck-page.layout-large .key-sub {
-  font-size: 10.5px;
+  font-size: calc(11.5px * var(--ui-scale, 1));
 }
+
+body.scale-normal { --ui-scale: 1; }
+body.scale-large { --ui-scale: 1.24; }
+body.scale-xl { --ui-scale: 1.44; }
+body.scale-large .icon-btn,
+body.scale-xl .icon-btn { width: 34px; height: 34px; font-size: 15px; }
+body.scale-large .icon-btn svg,
+body.scale-xl .icon-btn svg { width: 18px; height: 18px; }
+body.scale-large .pill,
+body.scale-xl .pill { font-size: 13px; padding: 6px 12px; }
+body.scale-large .page-tab,
+body.scale-xl .page-tab { font-size: 13.5px; padding: 7px 14px; }
+body.scale-large .dash-w-main,
+body.scale-xl .dash-w-main { font-size: 19px; }
+body.scale-large .dash-w-sub,
+body.scale-xl .dash-w-sub { font-size: 13.5px; }
+body.scale-large .dash-bar-meta,
+body.scale-xl .dash-bar-meta { font-size: 14.5px; }
+body.scale-large .dash-m-btn,
+body.scale-xl .dash-m-btn { height: 54px; font-size: 23px; }
 
 /* Dual-Theme Tactile Animated Keys */
 .deck-key {
@@ -474,7 +494,7 @@ body.theme-neon .theme-btn { background: var(--page-accent); color: #070913; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 5px;
   padding: 6px;
   cursor: pointer;
   overflow: visible;
@@ -522,8 +542,8 @@ body.theme-neon .deck-key.pressed {
 }
 
 .key-icon-wrap {
-  width: 38px;
-  height: 38px;
+  width: calc(44px * var(--ui-scale, 1));
+  height: calc(44px * var(--ui-scale, 1));
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -544,11 +564,14 @@ body.theme-neon .deck-key.pressed .key-icon-wrap,
 body.theme-neon .deck-key.active .key-icon-wrap {
   color: #FFFFFF !important;
 }
-.key-icon-wrap svg { width: 22px; height: 22px; }
+.key-icon-wrap svg {
+  width: calc(26px * var(--ui-scale, 1));
+  height: calc(26px * var(--ui-scale, 1));
+}
 
 .key-label {
-  font-size: 12px;
-  font-weight: 700;
+  font-size: calc(13.5px * var(--ui-scale, 1));
+  font-weight: 800;
   line-height: 1.15;
   max-width: 100%;
   overflow: hidden;
@@ -556,7 +579,7 @@ body.theme-neon .deck-key.active .key-icon-wrap {
   white-space: nowrap;
 }
 .key-sub {
-  font-size: 9.5px;
+  font-size: calc(10px * var(--ui-scale, 1));
   font-weight: 600;
   opacity: 0.68;
   max-width: 100%;
@@ -1005,6 +1028,12 @@ body.dash-mode #dash-view { display: grid; }
       <button class="layout-chip" data-grid="5x3" type="button">▦ 5×3 기본</button>
       <button class="layout-chip" data-grid="4x3" type="button">▦ 4×3 여유</button>
       <button class="layout-chip" data-grid="4x2" type="button">⬛ 4×2 초대형</button>
+    </div>
+    <div class="settings-sec">글씨 · 아이콘 크기</div>
+    <div class="city-grid">
+      <button class="city-chip" data-scale="normal" type="button">보통</button>
+      <button class="city-chip" data-scale="large" type="button">크게</button>
+      <button class="city-chip" data-scale="xl" type="button">아주 크게</button>
     </div>
     <div class="settings-sec">하늘 배경 테마</div>
     <button class="sky-strip" data-sky="auto" type="button">☁ 지금 시각에 맞춰 (자동)</button>
@@ -1710,6 +1739,30 @@ body.dash-mode #dash-view { display: grid; }
       syncCityChips();
       refreshWeather();
       showToast(`날씨 도시: ${el.textContent.trim()}`);
+    });
+  });
+
+  // UI text & icon scale (defaults to 'large' on Android/SCR01)
+  state.uiScale = localStorage.getItem("hd_scale") || (isAndroidApp ? "large" : "normal");
+  function applyUiScale(sc) {
+    state.uiScale = (sc === "large" || sc === "xl") ? sc : "normal";
+    localStorage.setItem("hd_scale", state.uiScale);
+    body.classList.remove("scale-normal", "scale-large", "scale-xl");
+    body.classList.add(`scale-${state.uiScale}`);
+    document.querySelectorAll("[data-scale]").forEach((el) => {
+      el.classList.toggle("selected", el.dataset.scale === state.uiScale);
+    });
+    requestAnimationFrame(() => {
+      positionPillIndicator();
+      updateSquareSizing();
+    });
+  }
+  applyUiScale(state.uiScale);
+  document.querySelectorAll("[data-scale]").forEach((el) => {
+    el.addEventListener("click", () => {
+      triggerHaptic();
+      applyUiScale(el.dataset.scale);
+      showToast(`글씨·아이콘 크기: ${el.textContent.trim()}`);
     });
   });
 
