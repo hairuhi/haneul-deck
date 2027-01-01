@@ -8,12 +8,19 @@ from typing import Any, Dict, List, Tuple
 
 APP_NAME = "HaneulDeck"
 APP_DISPLAY_NAME = "하늘덱 (Haneul Deck)"
-APP_VERSION = "1.5.1"
+APP_VERSION = "1.6.0"
 DEFAULT_HTTP_PORT = 8765
 DEFAULT_UDP_PORT = 8766
 
 VALID_THEMES = ("haneul", "neon")
 VALID_SKY_MODES = ("auto", "dawn", "day", "dusk", "night")
+VALID_UI_APPEARANCES = ("system", "light", "dark")
+
+UI_APPEARANCE_LABELS: Dict[str, str] = {
+    "system": "🖥️ 시스템",
+    "light": "☀️ 밝게",
+    "dark": "🌙 어둡게",
+}
 
 SKY_LABELS: Dict[str, str] = {
     "auto": "지금 시각에 맞춰",
@@ -88,11 +95,19 @@ NEON_COLORS: List[Tuple[str, str]] = [
     ("민트 시안", "#00F5D4"),
     ("스카이 블루", "#00BBF9"),
     ("하늘 액센트", "#4C9BEA"),
+    ("로열 블루", "#3B6EF5"),
+    ("인디고", "#6C5CE7"),
     ("일렉트릭 퍼플", "#9B5DE5"),
+    ("라벤더", "#C77DFF"),
     ("네온 마젠타", "#F15BB5"),
+    ("로즈 핑크", "#FF6B9D"),
     ("코랄 레드", "#FF5C5C"),
+    ("선셋 오렌지", "#FF8C42"),
     ("앰버 골드", "#FEE440"),
     ("라임 그린", "#38EF7D"),
+    ("에메랄드", "#2EC4B6"),
+    ("스노우 화이트", "#F1F5F9"),
+    ("슬레이트 그레이", "#64748B"),
 ]
 
 # Curated iOS 16-safe SF Symbols with visual emoji glyph & Korean label

@@ -585,11 +585,55 @@ body.theme-neon .deck-key.active .key-icon-wrap {
   width: calc(26px * var(--ui-scale, 1));
   height: calc(26px * var(--ui-scale, 1));
 }
+.key-custom-img {
+  width: calc(38px * var(--ui-scale, 1));
+  height: calc(38px * var(--ui-scale, 1));
+  object-fit: contain;
+  border-radius: 8px;
+}
+.key-custom-emoji {
+  font-size: calc(28px * var(--ui-scale, 1));
+  line-height: 1;
+}
+
+/* Deck Button Style Presets (Stream Deck / Minimal) */
+body.style-streamdeck .deck-key {
+  background: linear-gradient(160deg, #1b202b 0%, #0d1017 100%) !important;
+  color: #f8fafc !important;
+  border: 2px solid var(--btn-color, #4C9BEA) !important;
+  border-radius: 16px !important;
+  box-shadow: inset 0 2px 1px rgba(255,255,255,0.14), inset 0 -4px 8px rgba(0,0,0,0.65), 0 6px 16px rgba(0,0,0,0.42) !important;
+}
+body.style-streamdeck .deck-key.pressed {
+  transform: scale(0.93) !important;
+  box-shadow: inset 0 3px 10px rgba(0,0,0,0.8), 0 0 18px var(--btn-color, #4C9BEA) !important;
+}
+body.style-streamdeck .deck-key .key-label { color: #ffffff !important; }
+body.style-streamdeck .deck-key .key-sub { color: rgba(255,255,255,0.68) !important; }
+body.style-minimal .deck-key {
+  background: rgba(255, 255, 255, 0.94) !important;
+  color: #111A33 !important;
+  border: 1.5px solid rgba(17, 26, 51, 0.12) !important;
+  border-top: 4px solid var(--btn-color, #4C9BEA) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 3px 10px rgba(17, 26, 51, 0.08) !important;
+}
+body.style-minimal .deck-key .key-label { color: #111A33 !important; }
+body.style-minimal .deck-key .key-sub { color: #4A5673 !important; }
+
+/* SCR01 / Device Font Families */
+body.font-gothic, body.font-gothic button { font-family: -apple-system, BlinkMacSystemFont, "Noto Sans KR", "Malgun Gothic", sans-serif !important; }
+body.font-serif, body.font-serif button { font-family: "Noto Serif KR", "Batang", Georgia, serif !important; }
+body.font-mono, body.font-mono button { font-family: "JetBrains Mono", "Consolas", "Courier New", monospace !important; }
+body.font-heavy, body.font-heavy button { font-family: "sans-serif-black", "Noto Sans KR", sans-serif !important; letter-spacing: -0.02em; }
+body.font-heavy .key-label { font-weight: 900 !important; }
+body.font-round, body.font-round button { font-family: "sans-serif-condensed", "Apple SD Gothic Neo", cursive, sans-serif !important; }
 
 .key-label {
   font-size: calc(13.5px * var(--ui-scale, 1));
   font-weight: 800;
-  line-height: 1.15;
+  line-height: 1.2;
+  margin-top: 3px;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -599,6 +643,7 @@ body.theme-neon .deck-key.active .key-icon-wrap {
   font-size: calc(10px * var(--ui-scale, 1));
   font-weight: 600;
   opacity: 0.68;
+  margin-top: 2px;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1064,6 +1109,20 @@ body.dash-mode #dash-view { display: grid; }
       <button class="city-chip" data-scale="normal" type="button">보통</button>
       <button class="city-chip" data-scale="large" type="button">크게</button>
       <button class="city-chip" data-scale="xl" type="button">아주 크게</button>
+    </div>
+    <div class="settings-sec">덱 버튼 디자인</div>
+    <div class="city-grid">
+      <button class="city-chip" data-style="haneul" type="button">☁ 하늘 유리</button>
+      <button class="city-chip" data-style="streamdeck" type="button">⬛ 스트림덱</button>
+      <button class="city-chip" data-style="minimal" type="button">⬜ 미니멀</button>
+    </div>
+    <div class="settings-sec">글씨체</div>
+    <div class="city-grid">
+      <button class="city-chip" data-font="gothic" type="button">고딕 (기본)</button>
+      <button class="city-chip" data-font="serif" type="button">명조 (세리프)</button>
+      <button class="city-chip" data-font="mono" type="button">고정폭 (모노)</button>
+      <button class="city-chip" data-font="heavy" type="button">굵은 고딕</button>
+      <button class="city-chip" data-font="round" type="button">둥근 / 필기</button>
     </div>
     <div class="settings-sec">하늘 배경 테마</div>
     <button class="sky-strip" data-sky="auto" type="button">☁ 지금 시각에 맞춰 (자동)</button>
@@ -1578,9 +1637,17 @@ body.dash-mode #dash-view { display: grid; }
         btn.style.setProperty("--btn-color", b.neonColor || "#4C9BEA");
         if (state.toggleStates[b.id]) btn.classList.add("active");
 
+        let iconHtml = iconSvg(b.sfSymbol);
+        if (b.customIcon && typeof b.customIcon === "string") {
+          if (b.customIcon.startsWith("data:image/")) {
+            iconHtml = `<img class="key-custom-img" src="${b.customIcon}" alt="">`;
+          } else {
+            iconHtml = `<span class="key-custom-emoji">${escapeHtml(b.customIcon)}</span>`;
+          }
+        }
         btn.innerHTML = `
           ${b.isToggle ? '<span class="toggle-dot"></span>' : ''}
-          <div class="key-icon-wrap" style="color:${b.neonColor || '#4C9BEA'}">${iconSvg(b.sfSymbol)}</div>
+          <div class="key-icon-wrap" style="color:${b.neonColor || '#4C9BEA'}">${iconHtml}</div>
           <div class="key-label">${escapeHtml(b.label || "")}</div>
           ${b.subtitle ? `<div class="key-sub">${escapeHtml(b.subtitle)}</div>` : ''}
         `;
@@ -1798,6 +1865,47 @@ body.dash-mode #dash-view { display: grid; }
       triggerHaptic();
       applyUiScale(el.dataset.scale);
       showToast(`글씨·아이콘 크기: ${el.textContent.trim()}`);
+    });
+  });
+
+  // Deck button style (haneul / streamdeck / minimal)
+  state.deckStyle = localStorage.getItem("hd_deck_style") || "haneul";
+  function applyDeckStyle(st) {
+    state.deckStyle = (st === "streamdeck" || st === "minimal") ? st : "haneul";
+    localStorage.setItem("hd_deck_style", state.deckStyle);
+    body.classList.remove("style-haneul", "style-streamdeck", "style-minimal");
+    body.classList.add(`style-${state.deckStyle}`);
+    document.querySelectorAll("[data-style]").forEach((el) => {
+      el.classList.toggle("selected", el.dataset.style === state.deckStyle);
+    });
+  }
+  applyDeckStyle(state.deckStyle);
+  document.querySelectorAll("[data-style]").forEach((el) => {
+    el.addEventListener("click", () => {
+      triggerHaptic();
+      applyDeckStyle(el.dataset.style);
+      showToast(`버튼 디자인: ${el.textContent.trim()}`);
+    });
+  });
+
+  // Font family (gothic / serif / mono / heavy / round)
+  state.fontFamily = localStorage.getItem("hd_font") || "gothic";
+  function applyFontFamily(fn) {
+    const valid = ["gothic", "serif", "mono", "heavy", "round"];
+    state.fontFamily = valid.includes(fn) ? fn : "gothic";
+    localStorage.setItem("hd_font", state.fontFamily);
+    body.classList.remove("font-gothic", "font-serif", "font-mono", "font-heavy", "font-round");
+    body.classList.add(`font-${state.fontFamily}`);
+    document.querySelectorAll("[data-font]").forEach((el) => {
+      el.classList.toggle("selected", el.dataset.font === state.fontFamily);
+    });
+  }
+  applyFontFamily(state.fontFamily);
+  document.querySelectorAll("[data-font]").forEach((el) => {
+    el.addEventListener("click", () => {
+      triggerHaptic();
+      applyFontFamily(el.dataset.font);
+      showToast(`글씨체: ${el.textContent.trim()}`);
     });
   });
 

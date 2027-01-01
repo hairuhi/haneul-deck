@@ -10,7 +10,7 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from presets import VALID_SKY_MODES, VALID_THEMES, get_default_config
+from presets import VALID_SKY_MODES, VALID_THEMES, VALID_UI_APPEARANCES, get_default_config
 
 
 def get_config_path() -> Path:
@@ -34,6 +34,10 @@ def _sanitize_config(data: Any) -> Dict[str, Any]:
     haneul_sky = data.get("haneulSky", default["haneulSky"])
     if haneul_sky not in VALID_SKY_MODES:
         haneul_sky = default["haneulSky"]
+
+    ui_appearance = data.get("uiAppearance", default.get("uiAppearance", "system"))
+    if ui_appearance not in VALID_UI_APPEARANCES:
+        ui_appearance = "system"
 
     grid_cols = data.get("gridCols", default["gridCols"])
     grid_rows = data.get("gridRows", default["gridRows"])
@@ -60,19 +64,21 @@ def _sanitize_config(data: Any) -> Dict[str, Any]:
                 for b_idx, btn in enumerate(raw_buttons):
                     if not isinstance(btn, dict):
                         continue
-                    buttons.append(
-                        {
-                            "id": str(btn.get("id") or f"btn_{idx}_{b_idx}"),
-                            "slot": int(btn.get("slot", b_idx)),
-                            "label": str(btn.get("label", "")),
-                            "subtitle": str(btn.get("subtitle", "")),
-                            "sfSymbol": str(btn.get("sfSymbol") or "sparkles"),
-                            "neonColor": str(btn.get("neonColor") or "#4C9BEA"),
-                            "actionType": str(btn.get("actionType") or "hotkey"),
-                            "payload": str(btn.get("payload", "")),
-                            "isToggle": bool(btn.get("isToggle", False)),
-                        }
-                    )
+                    entry = {
+                        "id": str(btn.get("id") or f"btn_{idx}_{b_idx}"),
+                        "slot": int(btn.get("slot", b_idx)),
+                        "label": str(btn.get("label", "")),
+                        "subtitle": str(btn.get("subtitle", "")),
+                        "sfSymbol": str(btn.get("sfSymbol") or "sparkles"),
+                        "neonColor": str(btn.get("neonColor") or "#4C9BEA"),
+                        "actionType": str(btn.get("actionType") or "hotkey"),
+                        "payload": str(btn.get("payload", "")),
+                        "isToggle": bool(btn.get("isToggle", False)),
+                    }
+                    custom_icon = btn.get("customIcon")
+                    if isinstance(custom_icon, str) and custom_icon.strip():
+                        entry["customIcon"] = custom_icon.strip()
+                    buttons.append(entry)
             valid_pages.append(
                 {
                     "id": str(page.get("id") or f"page_{idx}"),
@@ -88,6 +94,7 @@ def _sanitize_config(data: Any) -> Dict[str, Any]:
         "version": str(data.get("version") or default["version"]),
         "theme": theme,
         "haneulSky": haneul_sky,
+        "uiAppearance": ui_appearance,
         "gridCols": grid_cols,
         "gridRows": grid_rows,
         "pages": pages,

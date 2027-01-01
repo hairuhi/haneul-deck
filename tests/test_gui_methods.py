@@ -102,7 +102,45 @@ def test_gui_init_attributes_defined() -> None:
         "_hotkey_bind_id",
         "_symbol_buttons",
         "_current_preset_map",
+        "_custom_icon",
+        "_tile_images",
     ):
         assert required in assigned_in_init, f"HaneulDeckGUI.__init__ missing self.{required}"
+
+
+def test_v160_colors_and_config_sanitization() -> None:
+    import config_store
+    import presets
+
+    assert len(presets.NEON_COLORS) >= 16
+    raw = {
+        "theme": "haneul",
+        "haneulSky": "auto",
+        "uiAppearance": "dark",
+        "gridCols": 5,
+        "gridRows": 2,
+        "pages": [
+            {
+                "id": "p1",
+                "title": "테스트",
+                "buttons": [
+                    {
+                        "id": "b1",
+                        "slot": 0,
+                        "label": "커스텀",
+                        "sfSymbol": "sparkles",
+                        "customIcon": "🚀",
+                        "neonColor": "#123456",
+                        "actionType": "system",
+                        "payload": "lock",
+                    }
+                ],
+            }
+        ],
+    }
+    clean = config_store._sanitize_config(raw)
+    assert clean["uiAppearance"] == "dark"
+    assert clean["pages"][0]["buttons"][0]["customIcon"] == "🚀"
+
 
 

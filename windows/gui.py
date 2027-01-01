@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import base64
 import ctypes
+import io
 import sys
 import threading
 import tkinter as tk
 import webbrowser
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import colorchooser, filedialog, messagebox
 from typing import Any, Dict, List, Optional, Tuple
 
 import customtkinter as ctk
@@ -35,6 +37,7 @@ from presets import (
     SF_SYMBOL_META,
     SF_SYMBOLS,
     SKY_LABELS,
+    UI_APPEARANCE_LABELS,
     VALID_SKY_MODES,
     resolve_sky_tone,
 )
@@ -47,6 +50,38 @@ STARTUP_REG_NAME = "HaneulDeck"
 
 ACTION_LABEL_TO_KEY = {v: k for k, v in ACTION_TYPE_LABELS.items()}
 SKY_LABEL_TO_KEY = {v: k for k, v in SKY_LABELS.items()}
+UI_APPEARANCE_LABEL_TO_KEY = {v: k for k, v in UI_APPEARANCE_LABELS.items()}
+
+
+def _is_windows_dark_mode() -> bool:
+    if not IS_WINDOWS:
+        return False
+    try:
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            0,
+            winreg.KEY_READ,
+        ) as key:
+            val, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+            return int(val) == 0
+    except Exception:
+        return False
+
+
+def _decode_data_uri_image(data_uri: str, size: int = 40) -> Optional[ctk.CTkImage]:
+    if not data_uri.startswith("data:image/"):
+        return None
+    try:
+        _, b64 = data_uri.split(",", 1)
+        raw = base64.b64decode(b64)
+        img = Image.open(io.BytesIO(raw)).convert("RGBA")
+        img.thumbnail((size, size), Image.LANCZOS)
+        return ctk.CTkImage(light_image=img, dark_image=img, size=(size, size))
+    except Exception:
+        return None
 
 
 def _hex_to_rgb(hex_color: str) -> Tuple[int, int, int]:
@@ -155,7 +190,7 @@ def _open_firewall_ports(http_port: int, udp_port: int, parent: Optional[Any] = 
         messagebox.showerror("오류", f"방화벽 규칙 추가 실패: {exc}", parent=parent)
 
 
-def _theme_palette(theme: str, sky_mode: str) -> Dict[str, str]:
+def _theme_palette(theme: str, sky_mode: str, ui_appearance: str = "system") -> Dict[str, str]:
     """Return UI surface colors matching Look.cs (Haneul Tabs) or Cyber Neon."""
     if theme == "neon":
         return {
@@ -178,39 +213,45 @@ def _theme_palette(theme: str, sky_mode: str) -> Dict[str, str]:
         }
 
     tone = resolve_sky_tone(sky_mode)
-    is_night = float(tone["night"]) > 0.5
+    if ui_appearance == "dark":
+        is_night = True
+    elif ui_appearance == "light":
+        is_night = False
+    else:
+        is_night = _is_windows_dark_mode() if IS_WINDOWS else (float(tone["night"]) > 0.5)
+
     if is_night:
         return {
             "mode": "dark",
-            "bg": tone["high"],
-            "card": "#252E54",
-            "card_border": "#3B4778",
-            "bar": "#2B355F",
-            "field": "#1C2444",
-            "hover": "#354170",
+            "bg": "#111A33",
+            "card": "#1B2547",
+            "card_border": "#334273",
+            "bar": "#222D54",
+            "field": "#26325C",
+            "hover": "#314070",
             "ink": "#F3F5FC",
             "ink_dim": "#B5BEDB",
-            "active": "#F3F5FC",
-            "active_ink": "#111A33",
-            "slot_bg": "#2F3966",
-            "slot_border": "#48568C",
+            "active": "#4C9BEA",
+            "active_ink": "#FFFFFF",
+            "slot_bg": "#232F57",
+            "slot_border": "#3D4E85",
             "accent": "#4C9BEA",
             "danger": "#E4574F",
             "danger_hover": "#C94740",
         }
     return {
         "mode": "light",
-        "bg": tone["mid"],
-        "card": "#ECF3FA",
+        "bg": "#D9EAF8",
+        "card": "#EEF5FC",
         "card_border": "#FFFFFF",
-        "bar": "#F3F8FC",
+        "bar": "#F6FAFE",
         "field": "#FFFFFF",
         "hover": "#DCEAF7",
         "ink": "#111A33",
         "ink_dim": "#4A5673",
         "active": "#111A33",
         "active_ink": "#FFFFFF",
-        "slot_bg": "#F7FBFF",
+        "slot_bg": "#FFFFFF",
         "slot_border": "#D2E1F0",
         "accent": "#4C9BEA",
         "danger": "#D9423F",
@@ -246,12 +287,14 @@ class HaneulDeckGUI:
         self._hotkey_bind_id: Optional[str] = None
         self._symbol_buttons: Dict[str, ctk.CTkButton] = {}
         self._current_preset_map: Dict[str, Tuple[str, str]] = {}
+        self._custom_icon: str = ""
+        self._tile_images: List[ctk.CTkImage] = []
 
         ctk.set_default_color_theme("blue")
         self.root = ctk.CTk()
         self.root.title(f"{APP_DISPLAY_NAME} — Windows 11 컨트롤러")
-        self.root.geometry("1220x760")
-        self.root.minsize(1020, 660)
+        self.root.geometry("1260x790")
+        self.root.minsize(1040, 680)
         self.root.protocol("WM_DELETE_WINDOW", self._on_close_window)
 
         self._apply_window_icon()
@@ -386,13 +429,15 @@ class HaneulDeckGUI:
         self.update_btn.pack(side="left", padx=3)
 
         self.startup_var = ctk.BooleanVar(value=_is_startup_enabled())
-        self.startup_chk = ctk.CTkCheckBox(
+        self.startup_chk = ctk.CTkSwitch(
             btn_box,
             text="자동 시작",
             variable=self.startup_var,
             command=self._on_toggle_startup,
             font=ctk.CTkFont(family="Malgun Gothic", size=12),
-            width=82,
+            width=96,
+            switch_width=38,
+            switch_height=20,
         )
         self.startup_chk.pack(side="left", padx=6)
 
@@ -416,6 +461,25 @@ class HaneulDeckGUI:
 
         grid_box = ctk.CTkFrame(self.page_bar_frame, fg_color="transparent")
         grid_box.grid(row=0, column=1, sticky="e", padx=12, pady=8)
+
+        self.appearance_label = ctk.CTkLabel(
+            grid_box, text="화면:", font=ctk.CTkFont(family="Malgun Gothic", size=12)
+        )
+        self.appearance_label.pack(side="left", padx=(0, 4))
+
+        cur_app = self.config_data.get("uiAppearance", "system")
+        self.appearance_var = ctk.StringVar(
+            value=UI_APPEARANCE_LABELS.get(cur_app, UI_APPEARANCE_LABELS["system"])
+        )
+        self.appearance_menu = ctk.CTkOptionMenu(
+            grid_box,
+            values=list(UI_APPEARANCE_LABELS.values()),
+            variable=self.appearance_var,
+            command=self._on_appearance_changed,
+            width=102,
+            corner_radius=12,
+        )
+        self.appearance_menu.pack(side="left", padx=(0, 10))
 
         self.grid_label = ctk.CTkLabel(
             grid_box, text="배열:", font=ctk.CTkFont(family="Malgun Gothic", size=12)
@@ -448,7 +512,7 @@ class HaneulDeckGUI:
         content = ctk.CTkFrame(self.root, fg_color="transparent")
         content.grid(row=2, column=0, sticky="nsew", padx=18, pady=(0, 10))
         content.grid_columnconfigure(0, weight=1)
-        content.grid_columnconfigure(1, weight=0, minsize=400)
+        content.grid_columnconfigure(1, weight=0, minsize=404)
         content.grid_rowconfigure(0, weight=1)
 
         self.grid_card = ctk.CTkFrame(content, corner_radius=24, border_width=1)
@@ -468,10 +532,10 @@ class HaneulDeckGUI:
         self.grid_inner = ctk.CTkFrame(self.grid_matrix, fg_color="transparent")
         self.grid_inner.place(relx=0.5, rely=0.5, anchor="center")
         self.grid_matrix.bind("<Configure>", self._on_grid_matrix_configure)
-        self.slot_buttons: List[ctk.CTkButton] = []
+        self.slot_buttons: List[Any] = []
 
         # Inspector Panel
-        self.inspector_card = ctk.CTkScrollableFrame(content, width=376, corner_radius=24, border_width=1)
+        self.inspector_card = ctk.CTkScrollableFrame(content, width=384, corner_radius=24, border_width=1)
         self.inspector_card.grid(row=0, column=1, sticky="nsew")
         self.inspector_card.grid_columnconfigure(0, weight=1)
 
@@ -494,11 +558,11 @@ class HaneulDeckGUI:
         self.symbol_var = ctk.StringVar(value=SF_SYMBOLS[0])
         self.symbol_picker_frame = ctk.CTkScrollableFrame(
             self.inspector_card,
-            height=136,
+            height=154,
             corner_radius=12,
             border_width=1,
         )
-        self.symbol_picker_frame.grid(row=6, column=0, sticky="ew", padx=10, pady=(0, 6))
+        self.symbol_picker_frame.grid(row=6, column=0, sticky="ew", padx=10, pady=(0, 4))
         for _col in range(6):
             self.symbol_picker_frame.grid_columnconfigure(_col, weight=1)
         self._symbol_buttons = {}
@@ -508,37 +572,89 @@ class HaneulDeckGUI:
             _btn = ctk.CTkButton(
                 self.symbol_picker_frame,
                 text=_glyph,
-                width=42,
-                height=36,
+                width=46,
+                height=42,
                 corner_radius=10,
                 border_width=2,
-                font=ctk.CTkFont(family="Segoe UI Emoji", size=16),
+                font=ctk.CTkFont(family="Segoe UI Emoji", size=20),
                 command=lambda s=_sym: self._pick_symbol(s),
             )
             _btn.grid(row=_r, column=_c, padx=3, pady=3)
             self._symbol_buttons[_sym] = _btn
 
-        self.lbl_color_caption = self._add_caption("버튼 강조 색상", 7)
+        custom_icon_row = ctk.CTkFrame(self.inspector_card, fg_color="transparent")
+        custom_icon_row.grid(row=7, column=0, sticky="ew", padx=10, pady=(0, 6))
+        custom_icon_row.grid_columnconfigure(1, weight=1)
+        self.custom_img_btn = ctk.CTkButton(
+            custom_icon_row,
+            text="🖼️ 이미지 추가",
+            width=102,
+            height=28,
+            corner_radius=10,
+            font=ctk.CTkFont(family="Malgun Gothic", size=11, weight="bold"),
+            command=self._pick_custom_icon_image,
+        )
+        self.custom_img_btn.grid(row=0, column=0, padx=(0, 4))
+        self.entry_custom_emoji = ctk.CTkEntry(
+            custom_icon_row,
+            placeholder_text="이모지 직접 입력",
+            height=28,
+            corner_radius=10,
+            font=ctk.CTkFont(family="Malgun Gothic", size=11),
+        )
+        self.entry_custom_emoji.grid(row=0, column=1, sticky="ew", padx=(0, 4))
+        self.apply_emoji_btn = ctk.CTkButton(
+            custom_icon_row,
+            text="적용",
+            width=46,
+            height=28,
+            corner_radius=10,
+            font=ctk.CTkFont(family="Malgun Gothic", size=11),
+            command=self._apply_custom_emoji,
+        )
+        self.apply_emoji_btn.grid(row=0, column=2, padx=(0, 4))
+        self.clear_icon_btn = ctk.CTkButton(
+            custom_icon_row,
+            text="기본",
+            width=44,
+            height=28,
+            corner_radius=10,
+            font=ctk.CTkFont(family="Malgun Gothic", size=11),
+            command=self._clear_custom_icon,
+        )
+        self.clear_icon_btn.grid(row=0, column=3)
+
+        self.lbl_color_caption = self._add_caption("버튼 강조 색상", 8)
         self.selected_color = NEON_COLORS[0][1]
         self.swatch_frame = ctk.CTkFrame(self.inspector_card, fg_color="transparent")
-        self.swatch_frame.grid(row=8, column=0, sticky="w", padx=10, pady=(0, 6))
+        self.swatch_frame.grid(row=9, column=0, sticky="ew", padx=10, pady=(0, 6))
         self.swatch_buttons: Dict[str, ctk.CTkButton] = {}
-        for _, hex_col in NEON_COLORS:
+        for _cidx, (_, hex_col) in enumerate(NEON_COLORS):
+            _sr, _sc = divmod(_cidx, 8)
             b = ctk.CTkButton(
                 self.swatch_frame,
                 text="",
-                width=26,
-                height=26,
-                corner_radius=13,
+                width=28,
+                height=28,
+                corner_radius=14,
                 fg_color=hex_col,
                 hover_color=hex_col,
                 border_width=2,
                 command=lambda c=hex_col: self._pick_color(c),
             )
-            b.pack(side="left", padx=3)
+            b.grid(row=_sr, column=_sc, padx=3, pady=3)
             self.swatch_buttons[hex_col] = b
+        self.custom_color_btn = ctk.CTkButton(
+            self.swatch_frame,
+            text="🎨 직접 색상 선택",
+            height=26,
+            corner_radius=10,
+            font=ctk.CTkFont(family="Malgun Gothic", size=11),
+            command=self._pick_custom_color,
+        )
+        self.custom_color_btn.grid(row=2, column=0, columnspan=8, sticky="ew", padx=3, pady=(4, 0))
 
-        self.lbl_type_caption = self._add_caption("동작 유형", 9)
+        self.lbl_type_caption = self._add_caption("동작 유형", 10)
         self.action_type_var = ctk.StringVar(value=ACTION_TYPE_LABELS["hotkey"])
         self.action_type_menu = ctk.CTkOptionMenu(
             self.inspector_card,
@@ -548,11 +664,11 @@ class HaneulDeckGUI:
             corner_radius=12,
             height=32,
         )
-        self.action_type_menu.grid(row=10, column=0, sticky="ew", padx=10, pady=(0, 6))
+        self.action_type_menu.grid(row=11, column=0, sticky="ew", padx=10, pady=(0, 6))
 
-        self.lbl_payload_caption = self._add_caption(ACTION_PAYLOAD_HINTS["hotkey"], 11)
+        self.lbl_payload_caption = self._add_caption(ACTION_PAYLOAD_HINTS["hotkey"], 12)
         payload_row = ctk.CTkFrame(self.inspector_card, fg_color="transparent")
-        payload_row.grid(row=12, column=0, sticky="ew", padx=10, pady=(0, 6))
+        payload_row.grid(row=13, column=0, sticky="ew", padx=10, pady=(0, 6))
         payload_row.grid_columnconfigure(0, weight=1)
         self.entry_payload = ctk.CTkEntry(payload_row, corner_radius=12, height=32)
         self.entry_payload.grid(row=0, column=0, sticky="ew", padx=(0, 6))
@@ -581,7 +697,7 @@ class HaneulDeckGUI:
             corner_radius=12,
             height=30,
         )
-        self.quick_menu.grid(row=13, column=0, sticky="ew", padx=10, pady=(0, 8))
+        self.quick_menu.grid(row=14, column=0, sticky="ew", padx=10, pady=(0, 8))
 
         self.toggle_var = ctk.BooleanVar(value=False)
         self.toggle_switch = ctk.CTkSwitch(
@@ -590,7 +706,7 @@ class HaneulDeckGUI:
             variable=self.toggle_var,
             font=ctk.CTkFont(family="Malgun Gothic", size=12),
         )
-        self.toggle_switch.grid(row=14, column=0, sticky="w", padx=10, pady=(0, 10))
+        self.toggle_switch.grid(row=15, column=0, sticky="w", padx=10, pady=(0, 10))
 
         self.save_btn = ctk.CTkButton(
             self.inspector_card,
@@ -600,10 +716,10 @@ class HaneulDeckGUI:
             corner_radius=14,
             font=ctk.CTkFont(family="Malgun Gothic", size=13, weight="bold"),
         )
-        self.save_btn.grid(row=15, column=0, sticky="ew", padx=10, pady=(0, 6))
+        self.save_btn.grid(row=16, column=0, sticky="ew", padx=10, pady=(0, 6))
 
         sub_btns = ctk.CTkFrame(self.inspector_card, fg_color="transparent")
-        sub_btns.grid(row=16, column=0, sticky="ew", padx=10, pady=(0, 10))
+        sub_btns.grid(row=17, column=0, sticky="ew", padx=10, pady=(0, 10))
         sub_btns.grid_columnconfigure((0, 1), weight=1)
 
         self.test_btn = ctk.CTkButton(
@@ -633,12 +749,22 @@ class HaneulDeckGUI:
         lbl.grid(row=row, column=0, sticky="w", padx=10, pady=(2, 2))
         return lbl
 
+    def _pal(self) -> Dict[str, str]:
+        return _theme_palette(
+            "haneul",
+            self.config_data.get("haneulSky", "auto"),
+            self.config_data.get("uiAppearance", "system"),
+        )
+
+    def _on_appearance_changed(self, selected_label: str) -> None:
+        mode = UI_APPEARANCE_LABEL_TO_KEY.get(selected_label, "system")
+        self.config_data["uiAppearance"] = mode
+        self.config_data = self.store.save(self.config_data)
+        self._apply_theme_visuals()
+        self.toast_var.set(f"화면 모드를 '{selected_label}'(으)로 변경했습니다.")
+
     def _apply_theme_visuals(self) -> None:
-        theme = self.config_data.get("theme", "haneul")
-        sky_mode = self.config_data.get("haneulSky", "auto")
-        theme = "haneul"
-        sky_mode = "auto"
-        pal = _theme_palette(theme, sky_mode)
+        pal = self._pal()
 
         ctk.set_appearance_mode(pal["mode"])
         self.root.configure(fg_color=pal["bg"])
@@ -648,12 +774,13 @@ class HaneulDeckGUI:
         self.symbol_picker_frame.configure(fg_color=pal["field"], border_color=pal["card_border"])
 
         self.title_label.configure(text_color=pal["ink"])
+        self.appearance_label.configure(text_color=pal["ink_dim"])
         self.grid_label.configure(text_color=pal["ink_dim"])
         self.grid_header_label.configure(text_color=pal["ink"])
         self.insp_title.configure(text_color=pal["ink"])
         self.toast_label.configure(text_color=pal["ink_dim"])
-        self.startup_chk.configure(text_color=pal["ink"], fg_color=pal["active"])
-        self.toggle_switch.configure(text_color=pal["ink"], progress_color=pal["active"])
+        self.startup_chk.configure(text_color=pal["ink"], progress_color=pal["accent"])
+        self.toggle_switch.configure(text_color=pal["ink"], progress_color=pal["accent"])
 
         for cap in (
             self.lbl_name_caption,
@@ -665,10 +792,10 @@ class HaneulDeckGUI:
         ):
             cap.configure(text_color=pal["ink_dim"])
 
-        for entry in (self.entry_label, self.entry_subtitle, self.entry_payload):
+        for entry in (self.entry_label, self.entry_subtitle, self.entry_payload, self.entry_custom_emoji):
             entry.configure(fg_color=pal["field"], text_color=pal["ink"], border_color=pal["card_border"])
 
-        for menu in (self.grid_menu, self.action_type_menu, self.quick_menu):
+        for menu in (self.appearance_menu, self.grid_menu, self.action_type_menu, self.quick_menu):
             menu.configure(
                 fg_color=pal["field"],
                 button_color=pal["hover"],
@@ -676,14 +803,26 @@ class HaneulDeckGUI:
                 text_color=pal["ink"],
             )
 
-        self.qr_btn.configure(fg_color=pal["active"], text_color=pal["active_ink"], hover_color=pal["accent"])
-        self.scr01_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
-        self.update_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
+        for hdr_btn in (self.qr_btn, self.scr01_btn, self.update_btn):
+            hdr_btn.configure(
+                fg_color=pal["field"],
+                text_color=pal["ink"],
+                hover_color=pal["hover"],
+                border_width=1,
+                border_color=pal["slot_border"],
+            )
         self.save_btn.configure(fg_color=pal["active"], text_color=pal["active_ink"], hover_color=pal["accent"])
-        self.browse_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
-        self.record_key_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
-        self.test_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
-        self.reset_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
+        for sub_btn in (
+            self.browse_btn,
+            self.record_key_btn,
+            self.test_btn,
+            self.reset_btn,
+            self.custom_img_btn,
+            self.apply_emoji_btn,
+            self.clear_icon_btn,
+            self.custom_color_btn,
+        ):
+            sub_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
         self.clear_btn.configure(fg_color=pal["danger"], text_color="#FFFFFF", hover_color=pal["danger_hover"])
         self.quit_btn.configure(fg_color=pal["danger"], text_color="#FFFFFF", hover_color=pal["danger_hover"])
 
@@ -694,9 +833,7 @@ class HaneulDeckGUI:
         self._refresh_symbol_buttons()
 
     def _update_status_badge(self) -> None:
-        theme = self.config_data.get("theme", "haneul")
-        sky_mode = self.config_data.get("haneulSky", "auto")
-        pal = _theme_palette(theme, sky_mode)
+        pal = self._pal()
         ip = get_primary_lan_ip()
         summary = self.server.get_client_summary()
         total = summary["total"]
@@ -719,7 +856,7 @@ class HaneulDeckGUI:
     def _refresh_page_tabs(self) -> None:
         for child in self.page_tabs_box.winfo_children():
             child.destroy()
-        pal = _theme_palette(self.config_data.get("theme", "haneul"), self.config_data.get("haneulSky", "auto"))
+        pal = self._pal()
         pages = self.config_data.get("pages", [])
         for idx, page in enumerate(pages):
             selected = idx == self.current_page_idx
@@ -754,11 +891,11 @@ class HaneulDeckGUI:
         w = self.grid_matrix.winfo_width()
         h = self.grid_matrix.winfo_height()
         if w < 100 or h < 100:
-            return 108 if rows <= 2 else 96
-        gap = 10
+            return 126 if rows <= 2 else 112
+        gap = 12
         max_w = (w - 16) // max(1, cols) - gap
         max_h = (h - 16) // max(1, rows) - gap
-        return max(68, min(132, max_w, max_h))
+        return max(86, min(148, max_w, max_h))
 
     def _on_grid_matrix_configure(self, _event: Any = None) -> None:
         if self._grid_resize_after is not None:
@@ -766,7 +903,7 @@ class HaneulDeckGUI:
                 self.root.after_cancel(self._grid_resize_after)
             except Exception:
                 pass
-        self._grid_resize_after = self.root.after(35, self._resize_grid_tiles)
+        self._grid_resize_after = self.root.after(40, self._resize_grid_tiles)
 
     def _resize_grid_tiles(self) -> None:
         self._grid_resize_after = None
@@ -785,14 +922,14 @@ class HaneulDeckGUI:
         for child in self.grid_inner.winfo_children():
             child.destroy()
         self.slot_buttons.clear()
+        self._tile_images.clear()
 
-        theme = self.config_data.get("theme", "haneul")
-        sky_mode = self.config_data.get("haneulSky", "auto")
-        pal = _theme_palette(theme, sky_mode)
-
+        pal = self._pal()
         cols = int(self.config_data.get("gridCols", 5))
         rows = int(self.config_data.get("gridRows", 3))
         sq = self._compute_tile_size(cols, rows)
+        icon_font_sz = 32 if sq >= 120 else 28
+        img_sz = 44 if sq >= 120 else 36
 
         pages = self.config_data.get("pages", [])
         if not pages:
@@ -807,38 +944,92 @@ class HaneulDeckGUI:
                 label = btn_data.get("label", "버튼")
                 sub = btn_data.get("subtitle", "")
                 sym = btn_data.get("sfSymbol", "sparkles")
+                custom_icon = str(btn_data.get("customIcon") or "").strip()
                 glyph = SF_SYMBOL_META.get(sym, ("✨", sym))[0]
                 neon = btn_data.get("neonColor", "#4C9BEA")
-                text = f"{glyph}\n{label}\n{sub}" if sub else f"{glyph}\n{label}"
-                if theme == "haneul":
-                    fg = pal["active"] if is_sel else pal["slot_bg"]
-                    tc = pal["active_ink"] if is_sel else pal["ink"]
-                    bc = neon if is_sel else pal["slot_border"]
-                else:
-                    fg = "#1D284C" if is_sel else pal["slot_bg"]
-                    tc = "#FFFFFF"
-                    bc = neon
+                fg = pal["active"] if is_sel else pal["slot_bg"]
+                tc = pal["active_ink"] if is_sel else pal["ink"]
+                sub_tc = pal["active_ink"] if is_sel else pal["ink_dim"]
+                bc = neon if is_sel else pal["slot_border"]
             else:
-                text = f"+\n슬롯 {slot + 1}"
+                label = f"슬롯 {slot + 1}"
+                sub = ""
+                custom_icon = ""
+                glyph = "+"
+                neon = pal["accent"]
                 fg = pal["hover"] if is_sel else pal["slot_bg"]
                 tc = pal["ink_dim"]
+                sub_tc = pal["ink_dim"]
                 bc = pal["accent"] if is_sel else pal["slot_border"]
 
-            cell = ctk.CTkButton(
+            cell = ctk.CTkFrame(
                 self.grid_inner,
-                text=text,
                 width=sq,
                 height=sq,
-                corner_radius=18,
+                corner_radius=20,
                 fg_color=fg,
-                hover_color=pal["hover"],
-                text_color=tc,
-                border_width=2 if (is_sel or theme == "neon") else 1,
+                border_width=2 if is_sel else 1,
                 border_color=bc,
-                font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold" if btn_data else "normal"),
-                command=lambda s=slot: self._select_slot(s),
+                cursor="hand2",
             )
-            cell.grid(row=r, column=c, padx=5, pady=5)
+            cell.pack_propagate(False)
+            cell.grid_propagate(False)
+            cell.grid(row=r, column=c, padx=6, pady=6)
+
+            inner = ctk.CTkFrame(cell, fg_color="transparent", cursor="hand2")
+            inner.place(relx=0.5, rely=0.5, anchor="center")
+
+            click_targets: List[Any] = [cell, inner]
+
+            if btn_data and custom_icon.startswith("data:image/"):
+                ctk_img = _decode_data_uri_image(custom_icon, size=img_sz)
+                if ctk_img is not None:
+                    self._tile_images.append(ctk_img)
+                    icon_lbl = ctk.CTkLabel(inner, text="", image=ctk_img, cursor="hand2")
+                else:
+                    icon_lbl = ctk.CTkLabel(
+                        inner,
+                        text=glyph,
+                        text_color=tc if is_sel else neon,
+                        font=ctk.CTkFont(family="Segoe UI Emoji", size=icon_font_sz),
+                        cursor="hand2",
+                    )
+            else:
+                icon_text = custom_icon if (btn_data and custom_icon) else glyph
+                icon_lbl = ctk.CTkLabel(
+                    inner,
+                    text=icon_text,
+                    text_color=tc if (is_sel or not btn_data) else neon,
+                    font=ctk.CTkFont(family="Segoe UI Emoji", size=icon_font_sz if btn_data else 24),
+                    cursor="hand2",
+                )
+            icon_lbl.pack(pady=(0, 6))
+            click_targets.append(icon_lbl)
+
+            title_lbl = ctk.CTkLabel(
+                inner,
+                text=label,
+                text_color=tc,
+                font=ctk.CTkFont(family="Malgun Gothic", size=14 if btn_data else 12, weight="bold" if btn_data else "normal"),
+                cursor="hand2",
+            )
+            title_lbl.pack(pady=(0, 4 if sub else 0))
+            click_targets.append(title_lbl)
+
+            if sub:
+                sub_lbl = ctk.CTkLabel(
+                    inner,
+                    text=sub,
+                    text_color=sub_tc,
+                    font=ctk.CTkFont(family="Malgun Gothic", size=11),
+                    cursor="hand2",
+                )
+                sub_lbl.pack()
+                click_targets.append(sub_lbl)
+
+            for w in click_targets:
+                w.bind("<Button-1>", lambda _e, s=slot: self._select_slot(s))
+
             self.slot_buttons.append(cell)
 
     def _select_slot(self, slot: int) -> None:
@@ -859,6 +1050,7 @@ class HaneulDeckGUI:
         self.entry_label.delete(0, tk.END)
         self.entry_subtitle.delete(0, tk.END)
         self.entry_payload.delete(0, tk.END)
+        self.entry_custom_emoji.delete(0, tk.END)
 
         if btn:
             self.entry_label.insert(0, btn.get("label", ""))
@@ -866,6 +1058,9 @@ class HaneulDeckGUI:
             self.entry_payload.insert(0, btn.get("payload", ""))
             sym = btn.get("sfSymbol", "sparkles")
             self.symbol_var.set(sym if sym in SF_SYMBOLS else SF_SYMBOLS[0])
+            self._custom_icon = str(btn.get("customIcon") or "").strip()
+            if self._custom_icon and not self._custom_icon.startswith("data:image/"):
+                self.entry_custom_emoji.insert(0, self._custom_icon)
             self.selected_color = btn.get("neonColor", NEON_COLORS[0][1])
             atype = btn.get("actionType", "hotkey")
             self.action_type_var.set(ACTION_TYPE_LABELS.get(atype, ACTION_TYPE_LABELS["hotkey"]))
@@ -873,6 +1068,7 @@ class HaneulDeckGUI:
         else:
             atype = "hotkey"
             self.symbol_var.set("sparkles")
+            self._custom_icon = ""
             self.selected_color = "#4C9BEA"
             self.action_type_var.set(ACTION_TYPE_LABELS["hotkey"])
             self.toggle_var.set(False)
@@ -882,16 +1078,57 @@ class HaneulDeckGUI:
         self._refresh_symbol_buttons()
 
     def _pick_symbol(self, sym: str) -> None:
+        self._custom_icon = ""
+        self.entry_custom_emoji.delete(0, tk.END)
         self.symbol_var.set(sym)
         self._refresh_symbol_buttons()
 
+    def _pick_custom_icon_image(self) -> None:
+        path = filedialog.askopenfilename(
+            title="커스텀 아이콘 이미지 선택 (PNG / JPG / ICO / WEBP)",
+            filetypes=[("이미지 파일", "*.png *.jpg *.jpeg *.webp *.ico *.bmp"), ("모든 파일", "*.*")],
+        )
+        if not path:
+            return
+        try:
+            img = Image.open(path).convert("RGBA")
+            img.thumbnail((128, 128), Image.LANCZOS)
+            buf = io.BytesIO()
+            img.save(buf, format="PNG", optimize=True)
+            b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+            self._custom_icon = f"data:image/png;base64,{b64}"
+            self.entry_custom_emoji.delete(0, tk.END)
+            self._refresh_symbol_buttons()
+            self.toast_var.set(f"🖼️ 커스텀 아이콘 '{Path(path).name}' 불러옴 — [저장]을 눌러 반영하세요.")
+        except Exception as exc:
+            messagebox.showerror("이미지 오류", f"이미지를 불러올 수 없습니다: {exc}")
+
+    def _apply_custom_emoji(self) -> None:
+        txt = self.entry_custom_emoji.get().strip()
+        if not txt:
+            self._clear_custom_icon()
+            return
+        self._custom_icon = txt[:4]
+        self._refresh_symbol_buttons()
+        self.toast_var.set(f"✨ 커스텀 아이콘 '{self._custom_icon}' 적용됨 — [저장]을 눌러 반영하세요.")
+
+    def _clear_custom_icon(self) -> None:
+        self._custom_icon = ""
+        self.entry_custom_emoji.delete(0, tk.END)
+        self._refresh_symbol_buttons()
+
     def _refresh_symbol_buttons(self) -> None:
-        pal = _theme_palette(self.config_data.get("theme", "haneul"), self.config_data.get("haneulSky", "auto"))
+        pal = self._pal()
         cur = self.symbol_var.get()
-        glyph, kor_name = SF_SYMBOL_META.get(cur, ("✨", cur))
-        self.lbl_icon_caption.configure(text=f"아이콘 선택: {glyph} {kor_name}")
+        if self._custom_icon.startswith("data:image/"):
+            self.lbl_icon_caption.configure(text="아이콘 선택: 🖼️ 커스텀 이미지 사용 중")
+        elif self._custom_icon:
+            self.lbl_icon_caption.configure(text=f"아이콘 선택: {self._custom_icon} (직접 입력)")
+        else:
+            glyph, kor_name = SF_SYMBOL_META.get(cur, ("✨", cur))
+            self.lbl_icon_caption.configure(text=f"아이콘 선택: {glyph} {kor_name}")
         for sym, btn in self._symbol_buttons.items():
-            is_sel = sym == cur
+            is_sel = (not self._custom_icon) and (sym == cur)
             btn.configure(
                 fg_color=pal["active"] if is_sel else pal["slot_bg"],
                 text_color=pal["active_ink"] if is_sel else pal["ink"],
@@ -939,7 +1176,7 @@ class HaneulDeckGUI:
             self._stop_hotkey_recording()
             return
         self._recording_hotkey = True
-        pal = _theme_palette(self.config_data.get("theme", "haneul"), self.config_data.get("haneulSky", "auto"))
+        pal = self._pal()
         self.record_key_btn.configure(text="⏺ 키 누르기...", fg_color=pal["danger"], text_color="#FFFFFF")
         self.toast_var.set("⌨️ 원하는 단축키 조합을 지금 키보드로 누르세요 (취소: Esc)")
         self.root.focus_force()
@@ -955,7 +1192,7 @@ class HaneulDeckGUI:
             except Exception:
                 pass
             self._hotkey_bind_id = None
-        pal = _theme_palette(self.config_data.get("theme", "haneul"), self.config_data.get("haneulSky", "auto"))
+        pal = self._pal()
         self.record_key_btn.configure(text="⌨️ 키 녹화", fg_color=pal["hover"], text_color=pal["ink"])
 
     def _on_hotkey_keypress(self, event: Any) -> Optional[str]:
@@ -1039,8 +1276,16 @@ class HaneulDeckGUI:
         self.selected_color = hex_col
         self._refresh_color_swatches()
 
+    def _pick_custom_color(self) -> None:
+        _, hex_col = colorchooser.askcolor(color=self.selected_color, title="버튼 강조 색상 선택", parent=self.root)
+        if hex_col:
+            self.selected_color = hex_col.upper()
+            self._refresh_color_swatches()
+            self.toast_var.set(f"🎨 색상 {self.selected_color} 선택됨 — [저장]을 눌러 반영하세요.")
+
     def _refresh_color_swatches(self) -> None:
-        pal = _theme_palette(self.config_data.get("theme", "haneul"), self.config_data.get("haneulSky", "auto"))
+        pal = self._pal()
+        self.lbl_color_caption.configure(text=f"버튼 강조 색상 ({self.selected_color})")
         for hex_col, b in self.swatch_buttons.items():
             is_active = hex_col.upper() == self.selected_color.upper()
             b.configure(border_color=pal["ink"] if is_active else pal["card"], border_width=3 if is_active else 1)
@@ -1096,7 +1341,7 @@ class HaneulDeckGUI:
 
         existing = self._get_button_at(page, self.selected_slot)
         btn_id = existing["id"] if existing else f"{page['id']}_slot_{self.selected_slot}"
-        new_btn = {
+        new_btn: Dict[str, Any] = {
             "id": btn_id,
             "slot": self.selected_slot,
             "label": label,
@@ -1107,6 +1352,8 @@ class HaneulDeckGUI:
             "payload": payload,
             "isToggle": is_toggle,
         }
+        if self._custom_icon:
+            new_btn["customIcon"] = self._custom_icon
         buttons = [b for b in page.get("buttons", []) if int(b.get("slot", -1)) != self.selected_slot]
         buttons.append(new_btn)
         buttons.sort(key=lambda b: int(b.get("slot", 0)))
