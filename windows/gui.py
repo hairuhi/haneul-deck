@@ -23,6 +23,8 @@ except ImportError:
 from config_store import ConfigStore
 from engine import DeckEngine, IS_WINDOWS
 from presets import (
+    ACTION_PAYLOAD_HINTS,
+    ACTION_PAYLOAD_PRESETS,
     ACTION_TYPE_LABELS,
     APP_DISPLAY_NAME,
     APP_VERSION,
@@ -30,6 +32,7 @@ from presets import (
     DEFAULT_UDP_PORT,
     NEON_COLORS,
     QUICK_PAYLOAD_PRESETS,
+    SF_SYMBOL_META,
     SF_SYMBOLS,
     SKY_LABELS,
     VALID_SKY_MODES,
@@ -457,6 +460,9 @@ class HaneulDeckGUI:
 
         self.grid_matrix = ctk.CTkFrame(self.grid_card, fg_color="transparent")
         self.grid_matrix.grid(row=1, column=0, sticky="nsew", padx=16, pady=(4, 16))
+        self.grid_inner = ctk.CTkFrame(self.grid_matrix, fg_color="transparent")
+        self.grid_inner.place(relx=0.5, rely=0.5, anchor="center")
+        self.grid_matrix.bind("<Configure>", self._on_grid_matrix_configure)
         self.slot_buttons: List[ctk.CTkButton] = []
 
         # Inspector Panel
@@ -479,12 +485,33 @@ class HaneulDeckGUI:
         self.entry_subtitle = ctk.CTkEntry(self.inspector_card, corner_radius=12, height=32)
         self.entry_subtitle.grid(row=4, column=0, sticky="ew", padx=10, pady=(0, 6))
 
-        self.lbl_icon_caption = self._add_caption("SF Symbol 아이콘 (iPhone XR)", 5)
+        self.lbl_icon_caption = self._add_caption("아이콘 선택", 5)
         self.symbol_var = ctk.StringVar(value=SF_SYMBOLS[0])
-        self.symbol_menu = ctk.CTkOptionMenu(
-            self.inspector_card, values=SF_SYMBOLS, variable=self.symbol_var, corner_radius=12, height=32
+        self.symbol_picker_frame = ctk.CTkScrollableFrame(
+            self.inspector_card,
+            height=136,
+            corner_radius=12,
+            border_width=1,
         )
-        self.symbol_menu.grid(row=6, column=0, sticky="ew", padx=10, pady=(0, 6))
+        self.symbol_picker_frame.grid(row=6, column=0, sticky="ew", padx=10, pady=(0, 6))
+        for _col in range(6):
+            self.symbol_picker_frame.grid_columnconfigure(_col, weight=1)
+        self._symbol_buttons = {}
+        for _idx, _sym in enumerate(SF_SYMBOLS):
+            _glyph, _ = SF_SYMBOL_META.get(_sym, ("✨", _sym))
+            _r, _c = divmod(_idx, 6)
+            _btn = ctk.CTkButton(
+                self.symbol_picker_frame,
+                text=_glyph,
+                width=42,
+                height=36,
+                corner_radius=10,
+                border_width=2,
+                font=ctk.CTkFont(family="Segoe UI Emoji", size=16),
+                command=lambda s=_sym: self._pick_symbol(s),
+            )
+            _btn.grid(row=_r, column=_c, padx=3, pady=3)
+            self._symbol_buttons[_sym] = _btn
 
         self.lbl_color_caption = self._add_caption("버튼 강조 색상", 7)
         self.selected_color = NEON_COLORS[0][1]
@@ -512,23 +539,34 @@ class HaneulDeckGUI:
             self.inspector_card,
             values=list(ACTION_TYPE_LABELS.values()),
             variable=self.action_type_var,
+            command=self._on_action_type_changed,
             corner_radius=12,
             height=32,
         )
         self.action_type_menu.grid(row=10, column=0, sticky="ew", padx=10, pady=(0, 6))
 
-        self.lbl_payload_caption = self._add_caption("실행 값 (예: win+shift+s, https://...)", 11)
+        self.lbl_payload_caption = self._add_caption(ACTION_PAYLOAD_HINTS["hotkey"], 11)
         payload_row = ctk.CTkFrame(self.inspector_card, fg_color="transparent")
         payload_row.grid(row=12, column=0, sticky="ew", padx=10, pady=(0, 6))
         payload_row.grid_columnconfigure(0, weight=1)
         self.entry_payload = ctk.CTkEntry(payload_row, corner_radius=12, height=32)
         self.entry_payload.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        self.record_key_btn = ctk.CTkButton(
+            payload_row,
+            text="⌨️ 키 녹화",
+            width=86,
+            height=32,
+            corner_radius=12,
+            font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold"),
+            command=self._toggle_hotkey_recording,
+        )
+        self.record_key_btn.grid(row=0, column=1)
         self.browse_btn = ctk.CTkButton(
             payload_row, text="파일 찾기", width=72, height=32, corner_radius=12, command=self._browse_payload
         )
-        self.browse_btn.grid(row=0, column=1)
+        self.browse_btn.grid(row=0, column=2)
 
-        preset_names = ["빠른 프리셋 선택..."] + [p[0] for p in QUICK_PAYLOAD_PRESETS]
+        preset_names = ["프리셋에서 선택..."] + [p[0] for p in ACTION_PAYLOAD_PRESETS["hotkey"]]
         self.quick_var = ctk.StringVar(value=preset_names[0])
         self.quick_menu = ctk.CTkOptionMenu(
             self.inspector_card,
@@ -536,7 +574,7 @@ class HaneulDeckGUI:
             variable=self.quick_var,
             command=self._apply_quick_preset,
             corner_radius=12,
-            height=28,
+            height=30,
         )
         self.quick_menu.grid(row=13, column=0, sticky="ew", padx=10, pady=(0, 8))
 
@@ -551,7 +589,7 @@ class HaneulDeckGUI:
 
         self.save_btn = ctk.CTkButton(
             self.inspector_card,
-            text="💾 저장 및 아이폰 즉시 반영",
+            text="💾 저장 및 기기 즉시 반영",
             command=self._save_selected_button,
             height=38,
             corner_radius=14,
@@ -574,7 +612,7 @@ class HaneulDeckGUI:
         self.clear_btn.grid(row=0, column=1, sticky="ew", padx=(4, 0))
 
         # Status Footer Toast
-        self.toast_var = ctk.StringVar(value=f"서버 준비 완료 — iPhone XR과 같은 Wi-Fi에서 QR 코드를 스캔하세요.")
+        self.toast_var = ctk.StringVar(value=f"서버 준비 완료 — 연결된 기기에서 하늘덱을 바로 제어할 수 있습니다.")
         self.toast_label = ctk.CTkLabel(
             self.root,
             textvariable=self.toast_var,
@@ -602,6 +640,7 @@ class HaneulDeckGUI:
 
         for frame in (self.header_frame, self.page_bar_frame, self.grid_card, self.inspector_card):
             frame.configure(fg_color=pal["card"], bg_color=pal["bg"], border_color=pal["card_border"])
+        self.symbol_picker_frame.configure(fg_color=pal["field"], border_color=pal["card_border"])
 
         self.title_label.configure(text_color=pal["ink"])
         self.grid_label.configure(text_color=pal["ink_dim"])
@@ -624,7 +663,7 @@ class HaneulDeckGUI:
         for entry in (self.entry_label, self.entry_subtitle, self.entry_payload):
             entry.configure(fg_color=pal["field"], text_color=pal["ink"], border_color=pal["card_border"])
 
-        for menu in (self.grid_menu, self.symbol_menu, self.action_type_menu, self.quick_menu):
+        for menu in (self.grid_menu, self.action_type_menu, self.quick_menu):
             menu.configure(
                 fg_color=pal["field"],
                 button_color=pal["hover"],
@@ -637,6 +676,7 @@ class HaneulDeckGUI:
         self.update_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
         self.save_btn.configure(fg_color=pal["active"], text_color=pal["active_ink"], hover_color=pal["accent"])
         self.browse_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
+        self.record_key_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
         self.test_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
         self.reset_btn.configure(fg_color=pal["hover"], text_color=pal["ink"], hover_color=pal["accent"])
         self.clear_btn.configure(fg_color=pal["danger"], text_color="#FFFFFF", hover_color=pal["danger_hover"])
@@ -646,6 +686,7 @@ class HaneulDeckGUI:
         self._refresh_page_tabs()
         self._refresh_grid()
         self._refresh_color_swatches()
+        self._refresh_symbol_buttons()
 
     def _update_status_badge(self) -> None:
         theme = self.config_data.get("theme", "haneul")
@@ -704,8 +745,39 @@ class HaneulDeckGUI:
                 return btn
         return None
 
+    def _compute_tile_size(self, cols: int, rows: int) -> int:
+        w = self.grid_matrix.winfo_width()
+        h = self.grid_matrix.winfo_height()
+        if w < 100 or h < 100:
+            return 108 if rows <= 2 else 96
+        gap = 10
+        max_w = (w - 16) // max(1, cols) - gap
+        max_h = (h - 16) // max(1, rows) - gap
+        return max(68, min(132, max_w, max_h))
+
+    def _on_grid_matrix_configure(self, _event: Any = None) -> None:
+        if self._grid_resize_after is not None:
+            try:
+                self.root.after_cancel(self._grid_resize_after)
+            except Exception:
+                pass
+        self._grid_resize_after = self.root.after(35, self._resize_grid_tiles)
+
+    def _resize_grid_tiles(self) -> None:
+        self._grid_resize_after = None
+        if not self.slot_buttons:
+            return
+        cols = int(self.config_data.get("gridCols", 5))
+        rows = int(self.config_data.get("gridRows", 3))
+        sq = self._compute_tile_size(cols, rows)
+        for cell in self.slot_buttons:
+            try:
+                cell.configure(width=sq, height=sq)
+            except Exception:
+                pass
+
     def _refresh_grid(self) -> None:
-        for child in self.grid_matrix.winfo_children():
+        for child in self.grid_inner.winfo_children():
             child.destroy()
         self.slot_buttons.clear()
 
@@ -715,10 +787,7 @@ class HaneulDeckGUI:
 
         cols = int(self.config_data.get("gridCols", 5))
         rows = int(self.config_data.get("gridRows", 3))
-        for c in range(cols):
-            self.grid_matrix.grid_columnconfigure(c, weight=1, uniform="col")
-        for r in range(rows):
-            self.grid_matrix.grid_rowconfigure(r, weight=1, uniform="row")
+        sq = self._compute_tile_size(cols, rows)
 
         pages = self.config_data.get("pages", [])
         if not pages:
@@ -732,8 +801,10 @@ class HaneulDeckGUI:
             if btn_data:
                 label = btn_data.get("label", "버튼")
                 sub = btn_data.get("subtitle", "")
+                sym = btn_data.get("sfSymbol", "sparkles")
+                glyph = SF_SYMBOL_META.get(sym, ("✨", sym))[0]
                 neon = btn_data.get("neonColor", "#4C9BEA")
-                text = f"{label}\n{sub}" if sub else label
+                text = f"{glyph}\n{label}\n{sub}" if sub else f"{glyph}\n{label}"
                 if theme == "haneul":
                     fg = pal["active"] if is_sel else pal["slot_bg"]
                     tc = pal["active_ink"] if is_sel else pal["ink"]
@@ -743,14 +814,16 @@ class HaneulDeckGUI:
                     tc = "#FFFFFF"
                     bc = neon
             else:
-                text = f"+ 슬롯 {slot + 1}"
+                text = f"+\n슬롯 {slot + 1}"
                 fg = pal["hover"] if is_sel else pal["slot_bg"]
                 tc = pal["ink_dim"]
                 bc = pal["accent"] if is_sel else pal["slot_border"]
 
             cell = ctk.CTkButton(
-                self.grid_matrix,
+                self.grid_inner,
                 text=text,
+                width=sq,
+                height=sq,
                 corner_radius=18,
                 fg_color=fg,
                 hover_color=pal["hover"],
@@ -760,15 +833,17 @@ class HaneulDeckGUI:
                 font=ctk.CTkFont(family="Malgun Gothic", size=12, weight="bold" if btn_data else "normal"),
                 command=lambda s=slot: self._select_slot(s),
             )
-            cell.grid(row=r, column=c, sticky="nsew", padx=5, pady=5)
+            cell.grid(row=r, column=c, padx=5, pady=5)
             self.slot_buttons.append(cell)
 
     def _select_slot(self, slot: int) -> None:
+        self._stop_hotkey_recording()
         self.selected_slot = slot
         self._refresh_grid()
         self._load_slot_into_inspector(slot)
 
     def _load_slot_into_inspector(self, slot: int) -> None:
+        self._stop_hotkey_recording()
         pages = self.config_data.get("pages", [])
         if not pages:
             return
@@ -791,12 +866,169 @@ class HaneulDeckGUI:
             self.action_type_var.set(ACTION_TYPE_LABELS.get(atype, ACTION_TYPE_LABELS["hotkey"]))
             self.toggle_var.set(bool(btn.get("isToggle", False)))
         else:
+            atype = "hotkey"
             self.symbol_var.set("sparkles")
             self.selected_color = "#4C9BEA"
             self.action_type_var.set(ACTION_TYPE_LABELS["hotkey"])
             self.toggle_var.set(False)
 
+        self._refresh_action_type_ui(atype)
         self._refresh_color_swatches()
+        self._refresh_symbol_buttons()
+
+    def _pick_symbol(self, sym: str) -> None:
+        self.symbol_var.set(sym)
+        self._refresh_symbol_buttons()
+
+    def _refresh_symbol_buttons(self) -> None:
+        pal = _theme_palette(self.config_data.get("theme", "haneul"), self.config_data.get("haneulSky", "auto"))
+        cur = self.symbol_var.get()
+        glyph, kor_name = SF_SYMBOL_META.get(cur, ("✨", cur))
+        self.lbl_icon_caption.configure(text=f"아이콘 선택: {glyph} {kor_name}")
+        for sym, btn in self._symbol_buttons.items():
+            is_sel = sym == cur
+            btn.configure(
+                fg_color=pal["active"] if is_sel else pal["slot_bg"],
+                text_color=pal["active_ink"] if is_sel else pal["ink"],
+                hover_color=pal["active"] if is_sel else pal["hover"],
+                border_color=pal["accent"] if is_sel else pal["slot_border"],
+                border_width=2 if is_sel else 1,
+            )
+
+    def _on_action_type_changed(self, selected_label: str) -> None:
+        self._stop_hotkey_recording()
+        atype = ACTION_LABEL_TO_KEY.get(selected_label, "hotkey")
+        self._refresh_action_type_ui(atype)
+
+    def _refresh_action_type_ui(self, atype: str) -> None:
+        hint = ACTION_PAYLOAD_HINTS.get(atype, "실행 값")
+        self.lbl_payload_caption.configure(text=hint)
+
+        if atype == "hotkey":
+            self.record_key_btn.grid()
+        else:
+            self.record_key_btn.grid_remove()
+
+        if atype in ("app", "folder"):
+            self.browse_btn.grid()
+        else:
+            self.browse_btn.grid_remove()
+
+        presets = ACTION_PAYLOAD_PRESETS.get(atype, [])
+        placeholder_map = {
+            "system": "실행할 Windows 시스템 동작 선택...",
+            "media": "실행할 미디어 동작 선택...",
+            "hotkey": "자주 쓰는 단축키 프리셋 선택...",
+            "folder": "자주 쓰는 폴더 선택...",
+            "app": "자주 쓰는 프로그램 선택...",
+            "url": "자주 쓰는 웹사이트 선택...",
+        }
+        placeholder = placeholder_map.get(atype, "프리셋에서 선택...")
+        self._current_preset_map = {label: (atype, payload) for label, payload in presets}
+        values = [placeholder] + [label for label, _ in presets]
+        self.quick_menu.configure(values=values)
+        self.quick_var.set(placeholder)
+
+    def _toggle_hotkey_recording(self) -> None:
+        if self._recording_hotkey:
+            self._stop_hotkey_recording()
+            return
+        self._recording_hotkey = True
+        pal = _theme_palette(self.config_data.get("theme", "haneul"), self.config_data.get("haneulSky", "auto"))
+        self.record_key_btn.configure(text="⏺ 키 누르기...", fg_color=pal["danger"], text_color="#FFFFFF")
+        self.toast_var.set("⌨️ 원하는 단축키 조합을 지금 키보드로 누르세요 (취소: Esc)")
+        self.root.focus_force()
+        self._hotkey_bind_id = self.root.bind("<KeyPress>", self._on_hotkey_keypress, add="+")
+
+    def _stop_hotkey_recording(self) -> None:
+        if not self._recording_hotkey:
+            return
+        self._recording_hotkey = False
+        if self._hotkey_bind_id is not None:
+            try:
+                self.root.unbind("<KeyPress>", self._hotkey_bind_id)
+            except Exception:
+                pass
+            self._hotkey_bind_id = None
+        pal = _theme_palette(self.config_data.get("theme", "haneul"), self.config_data.get("haneulSky", "auto"))
+        self.record_key_btn.configure(text="⌨️ 키 녹화", fg_color=pal["hover"], text_color=pal["ink"])
+
+    def _on_hotkey_keypress(self, event: Any) -> Optional[str]:
+        if not self._recording_hotkey:
+            return None
+        ks = str(getattr(event, "keysym", ""))
+        mod_keys = {
+            "Shift_L", "Shift_R", "Control_L", "Control_R",
+            "Alt_L", "Alt_R", "Win_L", "Win_R", "Super_L", "Super_R", "Meta_L", "Meta_R",
+        }
+        if ks in mod_keys:
+            return "break"
+
+        state = int(getattr(event, "state", 0))
+        mods: List[str] = []
+        if state & 0x0004:
+            mods.append("ctrl")
+        if (state & 0x20000) or (state & 0x0008):
+            mods.append("alt")
+        if state & 0x0001:
+            mods.append("shift")
+        if state & 0x0040:
+            mods.append("win")
+
+        if ks == "Escape" and not mods:
+            self._stop_hotkey_recording()
+            self.toast_var.set("단축키 녹화를 취소했습니다.")
+            return "break"
+
+        ks_map = {
+            "Return": "enter",
+            "BackSpace": "backspace",
+            "Delete": "delete",
+            "Insert": "insert",
+            "Home": "home",
+            "End": "end",
+            "Prior": "pageup",
+            "Next": "pagedown",
+            "Left": "left",
+            "Right": "right",
+            "Up": "up",
+            "Down": "down",
+            "Tab": "tab",
+            "space": "space",
+            "Escape": "esc",
+            "period": ".",
+            "comma": ",",
+            "minus": "-",
+            "equal": "=",
+            "slash": "/",
+            "semicolon": ";",
+            "Print": "printscreen",
+        }
+        key_token = ks_map.get(ks, "")
+        if not key_token:
+            low = ks.lower()
+            if len(low) == 1 and low.isascii() and low.isalnum():
+                key_token = low
+            elif low.startswith("f") and low[1:].isdigit() and 1 <= int(low[1:]) <= 12:
+                key_token = low
+            else:
+                # Fallback for Korean IME on Windows (keycode A-Z = 65..90, 0-9 = 48..57)
+                kc = int(getattr(event, "keycode", 0))
+                if 65 <= kc <= 90:
+                    key_token = chr(kc + 32)
+                elif 48 <= kc <= 57:
+                    key_token = chr(kc)
+
+        if not key_token:
+            self.toast_var.set(f"⚠ 지원하지 않는 키입니다 ({ks}). 다른 키를 눌러주세요.")
+            return "break"
+
+        combo = "+".join(mods + [key_token])
+        self.entry_payload.delete(0, tk.END)
+        self.entry_payload.insert(0, combo)
+        self._stop_hotkey_recording()
+        self.toast_var.set(f"⌨️ 단축키 녹화 완료: {combo}")
+        return "break"
 
     def _pick_color(self, hex_col: str) -> None:
         self.selected_color = hex_col
@@ -821,17 +1053,31 @@ class HaneulDeckGUI:
                 self.entry_label.insert(0, Path(path).stem)
 
     def _apply_quick_preset(self, label: str) -> None:
-        for name, atype, payload in QUICK_PAYLOAD_PRESETS:
-            if name == label:
-                self.action_type_var.set(ACTION_TYPE_LABELS.get(atype, ACTION_TYPE_LABELS["hotkey"]))
-                self.entry_payload.delete(0, tk.END)
-                self.entry_payload.insert(0, payload)
-                if not self.entry_label.get().strip():
-                    self.entry_label.insert(0, name)
-                break
-        self.quick_var.set("빠른 프리셋 선택...")
+        item = self._current_preset_map.get(label)
+        if item:
+            atype, payload = item
+            self.action_type_var.set(ACTION_TYPE_LABELS.get(atype, ACTION_TYPE_LABELS["hotkey"]))
+            self.entry_payload.delete(0, tk.END)
+            self.entry_payload.insert(0, payload)
+            # Strip leading emoji and parenthesized hotkey hint for a clean button label
+            clean_name = label.split("(", 1)[0].strip()
+            parts = clean_name.split(" ", 1)
+            if len(parts) == 2 and not parts[0].isalnum():
+                clean_name = parts[1].strip()
+            if not self.entry_label.get().strip():
+                self.entry_label.insert(0, clean_name)
+        else:
+            for name, atype, payload in QUICK_PAYLOAD_PRESETS:
+                if name == label:
+                    self.action_type_var.set(ACTION_TYPE_LABELS.get(atype, ACTION_TYPE_LABELS["hotkey"]))
+                    self.entry_payload.delete(0, tk.END)
+                    self.entry_payload.insert(0, payload)
+                    if not self.entry_label.get().strip():
+                        self.entry_label.insert(0, name)
+                    break
 
     def _save_selected_button(self) -> None:
+        self._stop_hotkey_recording()
         pages = self.config_data.get("pages", [])
         if not pages:
             return
@@ -864,7 +1110,7 @@ class HaneulDeckGUI:
         self.config_data = self.store.save(self.config_data)
         self.server.broadcast_deck_sync()
         self._refresh_grid()
-        self.toast_var.set(f"✓ '{label}' 저장 완료 — 연결된 아이폰 XR에 즉시 반영했습니다.")
+        self.toast_var.set(f"✓ '{label}' 저장 완료 — 연결된 기기에 즉시 반영했습니다.")
 
     def _test_selected_button(self) -> None:
         payload = self.entry_payload.get().strip()

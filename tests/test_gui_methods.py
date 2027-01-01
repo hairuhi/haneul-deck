@@ -50,3 +50,30 @@ def test_updater_version_comparison() -> None:
     assert updater.is_newer_version("v1.3.0", "1.2.9") is True
     assert updater.is_newer_version("1.2.7", "1.2.7") is False
     assert updater.is_newer_version("1.2.1", "1.2.7") is False
+
+
+def test_presets_symbols_and_system_actions() -> None:
+    import engine as eng_mod
+    import presets
+
+    assert len(presets.SF_SYMBOLS) >= 50
+    for sym in presets.SF_SYMBOLS:
+        glyph, kor = presets.SF_SYMBOL_META[sym]
+        assert glyph and kor
+
+    deck_engine = eng_mod.DeckEngine()
+    for _, payload in presets.ACTION_PAYLOAD_PRESETS["system"]:
+        ok, _, msg = deck_engine.execute_button(
+            {"id": f"sys_{payload}", "label": payload, "actionType": "system", "payload": payload}
+        )
+        assert ok, f"System action {payload!r} failed: {msg}"
+
+    for _, payload in presets.ACTION_PAYLOAD_PRESETS["hotkey"]:
+        ok, _, msg = deck_engine.execute_button(
+            {"id": f"hk_{payload}", "label": payload, "actionType": "hotkey", "payload": payload}
+        )
+        assert ok, f"Hotkey preset {payload!r} failed: {msg}"
+
+    gui_src = (ROOT / "windows" / "gui.py").read_text(encoding="utf-8")
+    assert "symbol_menu" not in gui_src, "Stale symbol_menu reference found in windows/gui.py"
+

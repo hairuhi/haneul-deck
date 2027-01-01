@@ -432,8 +432,20 @@ class DeckEngine:
 
     def _exec_system(self, payload: str, label: str) -> Tuple[bool, str]:
         cmd = payload.strip().lower()
+        valid_cmds = {
+            "lock": "화면 잠금",
+            "monitor_off": "모니터 끄기",
+            "sleep": "PC 절전 모드",
+            "task_manager": "작업 관리자 열기",
+            "empty_recycle_bin": "휴지통 비우기",
+            "settings": "Windows 설정 열기",
+            "sound_settings": "사운드 설정 열기",
+            "bluetooth_settings": "블루투스 설정 열기",
+        }
+        if cmd not in valid_cmds:
+            return False, f"알 수 없는 시스템 동작: {payload}"
         if not IS_WINDOWS:
-            return True, f"{label} (시뮬레이션: {cmd})"
+            return True, f"{valid_cmds[cmd]} (시뮬레이션: {cmd})"
         if cmd == "lock":
             ctypes.windll.user32.LockWorkStation()
             return True, "화면 잠금"
@@ -445,6 +457,29 @@ class DeckEngine:
 
             threading.Thread(target=_sleep_monitor, daemon=True).start()
             return True, "모니터 끄기"
+        if cmd == "sleep":
+            def _sleep_pc() -> None:
+                time.sleep(0.25)
+                ctypes.windll.powrprof.SetSuspendState(0, 1, 0)
+
+            threading.Thread(target=_sleep_pc, daemon=True).start()
+            return True, "PC 절전 모드"
+        if cmd == "task_manager":
+            subprocess.Popen(["taskmgr.exe"], shell=False)
+            return True, "작업 관리자 열기"
+        if cmd == "empty_recycle_bin":
+            # SHERB_NOCONFIRMATION (1) | SHERB_NOPROGRESSUI (2) | SHERB_NOSOUND (4) = 7
+            ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, 7)
+            return True, "휴지통 비우기"
+        if cmd == "settings":
+            os.startfile("ms-settings:")  # type: ignore[attr-defined]
+            return True, "Windows 설정 열기"
+        if cmd == "sound_settings":
+            os.startfile("ms-settings:sound")  # type: ignore[attr-defined]
+            return True, "사운드 설정 열기"
+        if cmd == "bluetooth_settings":
+            os.startfile("ms-settings:bluetooth")  # type: ignore[attr-defined]
+            return True, "블루투스 설정 열기"
         return False, f"알 수 없는 시스템 동작: {payload}"
 
     def _exec_app(self, payload: str, label: str) -> Tuple[bool, str]:

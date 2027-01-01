@@ -154,7 +154,7 @@ jobs:
           if-no-files-found: error
 
   publish-release:
-    name: Publish GitHub Release v1.4.4
+    name: Publish GitHub Release v1.5.0
     needs: [build-android, build-windows]
     runs-on: ubuntu-latest
     steps:
@@ -184,22 +184,23 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.4.4
-          name: "하늘덱 (Haneul Deck) v1.4.4 — SCR01 설정창 복구 & 버튼·시계·날씨 간격 개선"
+          tag_name: v1.5.0
+          name: "하늘덱 (Haneul Deck) v1.5.0 — 정사각형 편집기 · 비주얼 아이콘 선택기 · 키 녹화 · 시스템 프리셋"
           body: |
-            ## 하늘덱 (Haneul Deck) v1.2.0
+            ## 하늘덱 (Haneul Deck) v1.5.0
 
-            **iPhone XR**뿐만 아니라 **Galaxy 5G Mobile Wi-Fi (SCR01)** 및 **일반 Android 기기**까지 한 번에 지원하는 버전입니다!
+            Windows 11 버튼 편집기를 훨씬 직관적으로 개선한 버전입니다!
 
-            ### 새로운 기능
-            - **Galaxy SCR01 원클릭 USB 연결 (`📲 SCR01 연결`):** `HaneulDeck.exe` 상단 버튼 하나로 ADB 도구·`HaneulDeck.apk` 자동 설치 및 USB 포트 연결 후, 잠긴 와이파이 기계 화면 위에 하늘덱 전체화면을 바로 띄워 줍니다. (7일 만료 없음 · 하드웨어 진동 지원)
+            ### 개선 사항
+            - **1:1 정사각형 버튼 타일:** 창 크기를 조절해도 편집기 그리드의 각 버튼이 세로로 늘어나지 않고 깔끔한 정사각형 비율을 유지합니다. (아이콘 미리보기 포함)
+            - **비주얼 아이콘 선택기:** 영어 SF Symbol 이름 드롭다운 대신, 실제 아이콘 모양을 보면서 바로 클릭해 선택할 수 있습니다. (선택한 아이콘의 한글 설명 표시)
+            - **단축키 직접 녹화(`⌨️ 키 녹화`) & 한글 프리셋:** 원하는 키 조합을 키보드로 한 번만 누르면 자동 입력되며(한글 입력기 상태 지원), 자주 쓰는 단축키 18종을 한글 목록에서 고를 수 있습니다.
+            - **Windows 시스템 동작 8종 확장 & 유형별 프리셋:** `동작 유형`을 `시스템`으로 고르면 화면 잠금, 모니터 끄기, PC 절전, 작업 관리자, 휴지통 비우기, Windows/사운드/블루투스 설정 열기를 한글 목록에서 바로 선택할 수 있습니다.
 
             ### 다운로드 파일
             - **`HaneulDeck.exe`** — Windows 11 PC용 서버 + 내장 영구 홈 화면 앱 + SCR01 원클릭 연결 + 비주얼 편집기
             - **`HaneulDeck.apk`** — Galaxy SCR01 / Android 8.0+ 전용 앱 (USB & Wi-Fi 지원)
             - **`HaneulDeck.ipa`** — 아이폰 XR용 순수 SwiftUI 네이티브 앱 (`iOS 15.0+`)
-
-            자세한 설치 방법은 저장소의 `README.md`를 참고해 주세요.
           files: |
             release_assets/HaneulDeck.exe
             release_assets/HaneulDeck.apk
