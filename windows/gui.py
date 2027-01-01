@@ -241,6 +241,11 @@ class HaneulDeckGUI:
         self._scr01_window: Optional[ctk.CTkToplevel] = None
         self._update_window: Optional[ctk.CTkToplevel] = None
         self._sky_bg_image: Optional[ctk.CTkImage] = None
+        self._grid_resize_after: Optional[str] = None
+        self._recording_hotkey: bool = False
+        self._hotkey_bind_id: Optional[str] = None
+        self._symbol_buttons: Dict[str, ctk.CTkButton] = {}
+        self._current_preset_map: Dict[str, Tuple[str, str]] = {}
 
         ctk.set_default_color_theme("blue")
         self.root = ctk.CTk()

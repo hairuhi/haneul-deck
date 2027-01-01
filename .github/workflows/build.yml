@@ -154,7 +154,7 @@ jobs:
           if-no-files-found: error
 
   publish-release:
-    name: Publish GitHub Release v1.5.0
+    name: Publish GitHub Release v1.5.1
     needs: [build-android, build-windows]
     runs-on: ubuntu-latest
     steps:
@@ -184,12 +184,12 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.5.0
-          name: "하늘덱 (Haneul Deck) v1.5.0 — 정사각형 편집기 · 비주얼 아이콘 선택기 · 키 녹화 · 시스템 프리셋"
+          tag_name: v1.5.1
+          name: "하늘덱 (Haneul Deck) v1.5.1 — 편집기 실행 오류 핫픽스 (정사각형·아이콘·키녹화·시스템)"
           body: |
-            ## 하늘덱 (Haneul Deck) v1.5.0
+            ## 하늘덱 (Haneul Deck) v1.5.1
 
-            Windows 11 버튼 편집기를 훨씬 직관적으로 개선한 버전입니다!
+            `v1.5.0` 시작 시 발생하던 초기화 누락 오류(`_recording_hotkey`)를 즉시 수정한 핫픽스입니다.
 
             ### 개선 사항
             - **1:1 정사각형 버튼 타일:** 창 크기를 조절해도 편집기 그리드의 각 버튼이 세로로 늘어나지 않고 깔끔한 정사각형 비율을 유지합니다. (아이콘 미리보기 포함)

@@ -77,3 +77,32 @@ def test_presets_symbols_and_system_actions() -> None:
     gui_src = (ROOT / "windows" / "gui.py").read_text(encoding="utf-8")
     assert "symbol_menu" not in gui_src, "Stale symbol_menu reference found in windows/gui.py"
 
+
+def test_gui_init_attributes_defined() -> None:
+    gui_path = ROOT / "windows" / "gui.py"
+    tree = ast.parse(gui_path.read_text(encoding="utf-8"))
+    cls = next(
+        node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "HaneulDeckGUI"
+    )
+    init_fn = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "__init__")
+    assigned_in_init = set()
+    for node in ast.walk(init_fn):
+        if isinstance(node, ast.Assign):
+            for t in node.targets:
+                if isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name) and t.value.id == "self":
+                    assigned_in_init.add(t.attr)
+        elif isinstance(node, ast.AnnAssign):
+            t = node.target
+            if isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name) and t.value.id == "self":
+                assigned_in_init.add(t.attr)
+
+    for required in (
+        "_grid_resize_after",
+        "_recording_hotkey",
+        "_hotkey_bind_id",
+        "_symbol_buttons",
+        "_current_preset_map",
+    ):
+        assert required in assigned_in_init, f"HaneulDeckGUI.__init__ missing self.{required}"
+
+
