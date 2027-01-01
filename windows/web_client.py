@@ -154,7 +154,10 @@ html, body {
   color: var(--ink);
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
 }
 
 /* Hidden iOS 18 WebKit switch haptic trigger */
@@ -172,7 +175,10 @@ html, body {
 /* Animated Sky & Neon Backdrops */
 #sky-canvas, #neon-bg {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
@@ -207,7 +213,10 @@ body.theme-neon #neon-bg { display: block; }
 }
 .neon-dots {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   background-image: radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px);
   background-size: 28px 28px;
 }
@@ -265,8 +274,7 @@ body.theme-neon #neon-bg { display: block; }
 #hud {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
+  padding: 7px 14px;
   border-radius: 999px;
   background: var(--bar);
   border: 1px solid var(--line);
@@ -274,6 +282,12 @@ body.theme-neon #neon-bg { display: block; }
   -webkit-backdrop-filter: blur(22px);
   box-shadow: 0 4px 14px rgba(17, 26, 51, 0.10);
   flex-shrink: 0;
+}
+#hud > * + * {
+  margin-left: 11px;
+}
+#hud > .spacer {
+  margin-left: 0;
 }
 body.theme-neon #hud {
   background: rgba(14, 20, 40, 0.85);
@@ -284,8 +298,7 @@ body.theme-neon #hud {
 .pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
+  padding: 5px 12px;
   border-radius: 999px;
   background: var(--field);
   color: var(--ink);
@@ -293,6 +306,9 @@ body.theme-neon #hud {
   font-weight: 700;
   border: none;
   white-space: nowrap;
+}
+.pill .status-dot {
+  margin-right: 7px;
 }
 body.theme-neon .pill {
   background: rgba(255, 255, 255, 0.08);
@@ -617,7 +633,10 @@ body.theme-neon .key-empty { border-radius: 18px; border-color: rgba(255,255,255
 /* Expanding Shockwave / Sky-Halo Ripple */
 .ripple-ring {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   border-radius: inherit;
   border: 3px solid var(--busy);
   pointer-events: none;
@@ -695,12 +714,15 @@ body.theme-neon .page-tab.selected { color: #070913; }
 /* Settings Modal */
 #settings-modal {
   position: fixed;
-  inset: 0;
-  z-index: 40;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 999;
   display: none;
   align-items: center;
   justify-content: center;
-  background: rgba(7, 12, 34, 0.45);
+  background: rgba(7, 12, 34, 0.50);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   padding: 14px;
@@ -791,13 +813,15 @@ body.dash-mode #dash-view { display: grid; }
 }
 .dash-hero {
   justify-content: space-between;
+  align-items: center;
+  text-align: center;
   padding: 18px 22px;
 }
 .dash-date {
-  font-size: 13px; font-weight: 800; color: var(--ink-dim); letter-spacing: 0.02em;
+  font-size: 14px; font-weight: 800; color: var(--ink-dim); letter-spacing: 0.03em;
 }
 .dash-clock-row {
-  display: flex; align-items: baseline; gap: 14px; margin: 6px 0;
+  display: flex; align-items: baseline; justify-content: center; width: 100%; margin: 8px 0;
 }
 .dash-time {
   font-size: clamp(42px, 8.8vw, 68px);
@@ -807,32 +831,35 @@ body.dash-mode #dash-view { display: grid; }
   font-variant-numeric: tabular-nums;
 }
 .dash-sec {
-  font-size: clamp(18px, 3vw, 24px);
+  font-size: clamp(19px, 3.2vw, 26px);
   font-weight: 800;
   letter-spacing: 0.08em;
+  margin-left: 16px;
   color: var(--ink-dim);
   font-variant-numeric: tabular-nums;
 }
 .dash-weather {
-  display: flex; align-items: center; gap: 10px;
-  padding: 10px 14px; border-radius: 16px;
+  display: flex; align-items: center; justify-content: center; width: 100%;
+  padding: 11px 16px; border-radius: 16px;
   background: var(--field);
+  text-align: left;
 }
-.dash-w-icon { font-size: 28px; line-height: 1; }
+.dash-w-icon { font-size: 30px; line-height: 1; margin-right: 18px; flex-shrink: 0; }
 .dash-w-main { font-size: 16px; font-weight: 800; }
-.dash-w-sub { font-size: 11.5px; font-weight: 600; color: var(--ink-dim); margin-top: 2px; }
+.dash-w-sub { font-size: 11.5px; font-weight: 600; color: var(--ink-dim); margin-top: 3px; }
 .dash-col {
-  display: flex; flex-direction: column; gap: 10px; min-height: 0;
+  display: flex; flex-direction: column; min-height: 0;
 }
-.dash-monitor { flex: 1.25; justify-content: space-between; gap: 8px; }
+.dash-col > * + * { margin-top: 10px; }
+.dash-monitor { flex: 1.25; justify-content: space-between; }
 .dash-sec-hdr {
   display: flex; align-items: center; justify-content: space-between;
   font-size: 11.5px; font-weight: 800; color: var(--ink-dim);
 }
-.dash-bar-row { display: flex; flex-direction: column; gap: 4px; }
+.dash-bar-row { display: flex; flex-direction: column; margin-top: 6px; }
 .dash-bar-meta {
   display: flex; justify-content: space-between; font-size: 12px; font-weight: 800;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums; margin-bottom: 4px;
 }
 .dash-bar-track {
   height: 8px; border-radius: 999px; background: var(--track); overflow: hidden;
@@ -842,12 +869,12 @@ body.dash-mode #dash-view { display: grid; }
   transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .dash-net-row {
-  display: flex; justify-content: space-between; gap: 8px;
+  display: flex; justify-content: space-between; margin-top: 6px;
   font-size: 11.5px; font-weight: 700; color: var(--ink-dim);
   font-variant-numeric: tabular-nums;
 }
 .dash-media {
-  flex: 0.85; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px;
+  flex: 0.85; flex-direction: row; align-items: center; justify-content: space-between;
   padding: 12px 16px;
 }
 .dash-m-btn {
@@ -857,6 +884,7 @@ body.dash-mode #dash-view { display: grid; }
   display: inline-flex; align-items: center; justify-content: center;
   transition: transform 0.14s, background 0.14s;
 }
+.dash-m-btn + .dash-m-btn { margin-left: 10px; }
 .dash-m-btn:active { transform: scale(0.90); background: var(--active); color: var(--active-ink); }
 .dash-m-btn.primary { background: var(--active); color: var(--active-ink); }
 .city-grid {
