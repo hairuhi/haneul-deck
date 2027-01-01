@@ -154,7 +154,7 @@ jobs:
           if-no-files-found: error
 
   publish-release:
-    name: Publish GitHub Release v1.4.2
+    name: Publish GitHub Release v1.4.3
     needs: [build-android, build-windows]
     runs-on: ubuntu-latest
     steps:
@@ -184,8 +184,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.4.2
-          name: "하늘덱 (Haneul Deck) v1.4.2 — 무선 자동 UI 새로고침 & SCR01 버전 확인"
+          tag_name: v1.4.3
+          name: "하늘덱 (Haneul Deck) v1.4.3 — 하늘대시 시계 자간 개선"
           body: |
             ## 하늘덱 (Haneul Deck) v1.2.0
 

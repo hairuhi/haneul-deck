@@ -797,18 +797,19 @@ body.dash-mode #dash-view { display: grid; }
   font-size: 13px; font-weight: 800; color: var(--ink-dim); letter-spacing: 0.02em;
 }
 .dash-clock-row {
-  display: flex; align-items: baseline; gap: 6px; margin: 4px 0;
+  display: flex; align-items: baseline; gap: 14px; margin: 6px 0;
 }
 .dash-time {
-  font-size: clamp(44px, 9.5vw, 72px);
+  font-size: clamp(42px, 8.8vw, 68px);
   font-weight: 900;
   line-height: 1.0;
-  letter-spacing: -0.03em;
+  letter-spacing: 0.08em;
   font-variant-numeric: tabular-nums;
 }
 .dash-sec {
   font-size: clamp(18px, 3vw, 24px);
   font-weight: 800;
+  letter-spacing: 0.08em;
   color: var(--ink-dim);
   font-variant-numeric: tabular-nums;
 }
